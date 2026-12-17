@@ -1,0 +1,52 @@
+services:
+  techo5-controller:
+    image: techo5-controller:latest
+    build: .
+    container_name: techo5-controller
+    network_mode: host # mDNS discovery needs the LAN
+    env_file: .env
+    volumes:
+      - ./data:/app/data   # secret.key (decrypts the stored PSKs); an old SQLite file is imported once
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  db:
+    image: postgres:17-alpine
+    container_name: techo5-controller-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-techo5ctl}
+      POSTGRES_USER: ${POSTGRES_USER:-techo5ctl}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"   # localhost only: the controller runs on the host network
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Simulated devices for trying the controller without hardware: docker compose --profile sim up
+  # Add them by host 127.0.0.1, ports 6053-6055, PSK from FAKE_PSK (debug state: http://127.0.0.1:7053/state).
+  fakedevice:
+    profiles: ["sim"]
+    image: techo5-fakedevice:latest
+    build: ./tools/fakedevice
+    container_name: techo5-fakedevice
+    network_mode: host
+    command: ["--count", "3", "--port", "6053", "--psk", "${FAKE_PSK:-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=}"]
+    restart: unless-stopped

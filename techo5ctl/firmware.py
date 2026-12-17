@@ -1,0 +1,281 @@
+"""Firmware the controller offers its devices: builds the owner made, signed with the controller's own key.
+
+A TECHO5 build stamped with this controller's public key and URL (echod internal/update/owner.go) asks
+here for updates before its release channel. Per device architecture (arm-dot, arm-brownie, ...) the
+controller keeps one build: the daemon binary and, for devices that boot from slots, the root
+filesystem. The manifest naming them is made per request, with URLs on the address the device asked
+on, and signed over OWNER_DOMAIN with an ed25519 key that never leaves DATA_DIR/firmware/signing.key.
+
+The files are served without a session (a device has none). That is safe because a device installs
+nothing the signature does not cover: the manifest names each file's sha256 and size.
+
+CLI, for the first build or a shell on the host:
+    python -m techo5ctl.firmware key
+    python -m techo5ctl.firmware list
+    python -m techo5ctl.firmware add --arch arm-dot --version v1.0.106-sglabs.1 --binary echod [--rootfs r.tar.gz]
+    python -m techo5ctl.firmware remove --arch arm-dot
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+OWNER_DOMAIN = b"TECHO5 owner manifest v1\n"
+FETCH_PATH = "/fetch/firmware"
+MAX_FILE = 256 << 20
+
+# What a device reports as its model, to the architecture its builds are published under
+# (echod internal/update/arch_*.go). Shown in the dashboard; an upload may name any valid arch.
+MODEL_ARCH = {"biscuit": "arm-dot", "radar": "arm-dot", "donut": "arm-donut", "cannoli": "arm-cannoli",
+              "brownie": "arm-brownie", "spot": "arm-spot"}
+
+ARCH_RE = re.compile(r"^(arm|arm64)(-[a-z0-9]+)?$")
+# The firmware's update.versionPattern: what Home Assistant can rank.
+VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?(_[0-9A-Za-z.-]+)?$")
+ELF_MACHINE = {"arm": 40, "arm64": 183}
+PARTS = ("binary", "rootfs")
+
+
+class FirmwareError(ValueError):
+    pass
+
+
+@dataclass
+class Build:
+    arch: str
+    version: str
+    notes: str
+    uploaded_at: float
+    files: dict  # part -> {"name", "sha256", "size"}
+
+    def public(self) -> dict:
+        return {"arch": self.arch, "version": self.version, "notes": self.notes,
+                "uploaded_at": self.uploaded_at,
+                **{p: {"sha256": f["sha256"], "size": f["size"]} for p, f in self.files.items()}}
+
+
+def check_version(v: str) -> str:
+    v = (v or "").strip()
+    if not VERSION_RE.match(v):
+        raise FirmwareError("the version has to be vX.Y.Z, optionally -prerelease and _build (e.g. v1.0.106-sglabs.1)")
+    return v
+
+
+def check_arch(a: str) -> str:
+    a = (a or "").strip()
+    if not ARCH_RE.match(a):
+        raise FirmwareError("the architecture has to look like arm-dot or arm64")
+    return a
+
+
+def _check_binary(path: Path, arch: str) -> None:
+    with open(path, "rb") as f:
+        head = f.read(20)
+    if head[:4] != b"\x7fELF":
+        raise FirmwareError("the binary is not an ELF executable")
+    want = ELF_MACHINE[arch.split("-")[0]]
+    machine = int.from_bytes(head[18:20], "little")
+    if machine != want:
+        raise FirmwareError(f"the binary is built for ELF machine {machine}, not {arch}")
+
+
+def _check_rootfs(path: Path) -> None:
+    with open(path, "rb") as f:
+        if f.read(2) != b"\x1f\x8b":
+            raise FirmwareError("the root filesystem has to be a .tar.gz")
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+class Store:
+    """Builds on disk under DATA_DIR/firmware, one per architecture, and the signing key beside them."""
+
+    def __init__(self, data_dir: str | Path):
+        self.dir = Path(data_dir) / "firmware"
+        self._lock = threading.Lock()
+        self._key: Ed25519PrivateKey | None = None
+
+    # --- key --------------------------------------------------------------------------------------
+    def _signing_key(self) -> Ed25519PrivateKey:
+        with self._lock:
+            if self._key is None:
+                self.dir.mkdir(parents=True, exist_ok=True)
+                path = self.dir / "signing.key"
+                if not path.exists():
+                    seed = os.urandom(32)
+                    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(fd, "w") as f:
+                        f.write(base64.b64encode(seed).decode() + "\n")
+                os.chmod(path, 0o600)
+                seed = base64.b64decode(path.read_text().strip())
+                self._key = Ed25519PrivateKey.from_private_bytes(seed)
+            return self._key
+
+    def public_key(self) -> str:
+        """Base64 of the raw 32-byte public key: what a build is stamped with (update.ownerKey)."""
+        raw = self._signing_key().public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        return base64.b64encode(raw).decode()
+
+    def sign(self, manifest: bytes) -> str:
+        """The .sig file's contents: base64 of the signature over OWNER_DOMAIN and the manifest."""
+        return base64.b64encode(self._signing_key().sign(OWNER_DOMAIN + manifest)).decode() + "\n"
+
+    # --- builds -----------------------------------------------------------------------------------
+    def _arch_dir(self, arch: str) -> Path:
+        return self.dir / check_arch(arch)
+
+    def get(self, arch: str) -> Build | None:
+        try:
+            meta = json.loads((self._arch_dir(arch) / "build.json").read_text())
+        except (OSError, ValueError, FirmwareError):
+            return None
+        return Build(arch=arch, version=meta["version"], notes=meta.get("notes", ""),
+                     uploaded_at=meta.get("uploaded_at", 0), files=meta["files"])
+
+    def list(self) -> list[Build]:
+        if not self.dir.is_dir():
+            return []
+        out = [self.get(p.name) for p in sorted(self.dir.iterdir()) if p.is_dir() and ARCH_RE.match(p.name)]
+        return [b for b in out if b is not None]
+
+    def file_path(self, arch: str, name: str) -> Path | None:
+        b = self.get(arch)
+        if b is None or name not in {f["name"] for f in b.files.values()}:
+            return None
+        return self._arch_dir(arch) / name
+
+    def add(self, arch: str, version: str, binary: Path, rootfs: Path | None = None, notes: str = "") -> Build:
+        """Take a build in, replacing this architecture's. The files are moved, not copied."""
+        arch, version = check_arch(arch), check_version(version)
+        _check_binary(binary, arch)
+        if rootfs is not None:
+            _check_rootfs(rootfs)
+        d = self._arch_dir(arch)
+        d.mkdir(parents=True, exist_ok=True)
+        files = {}
+        for part, src in (("binary", binary), ("rootfs", rootfs)):
+            if src is None:
+                continue
+            size = src.stat().st_size
+            if size <= 0 or size > MAX_FILE:
+                raise FirmwareError(f"the {part} is {size} bytes")
+            sha = _sha256(src)
+            name = (f"echod-{sha[:16]}" if part == "binary" else f"rootfs-{sha[:16]}.tar.gz")
+            shutil.move(str(src), d / name)
+            os.chmod(d / name, 0o644)
+            files[part] = {"name": name, "sha256": sha, "size": size}
+        meta = {"version": version, "notes": notes.strip()[:2000], "uploaded_at": time.time(), "files": files}
+        tmp = d / "build.json.tmp"
+        tmp.write_text(json.dumps(meta, indent=1))
+        tmp.replace(d / "build.json")
+        keep = {"build.json"} | {f["name"] for f in files.values()}
+        for p in d.iterdir():
+            if p.name not in keep:
+                p.unlink(missing_ok=True)
+        return self.get(arch)
+
+    def autobuild(self) -> dict | None:
+        """The last result of tools/autobuild/techo5-autobuild.sh, which writes firmware/autobuild.json."""
+        try:
+            data = json.loads((self.dir / "autobuild.json").read_text())
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def remove(self, arch: str) -> bool:
+        d = self._arch_dir(arch)
+        if not d.is_dir():
+            return False
+        shutil.rmtree(d)
+        return True
+
+    def manifest(self, arch: str, base_url: str) -> bytes | None:
+        """The manifest a device of this architecture reads (echod update.Manifest), with file URLs on
+        base_url, the address it asked on. Deterministic, so the .sig asked for next matches it."""
+        b = self.get(arch)
+        if b is None:
+            return None
+        base = f"{base_url.rstrip('/')}{FETCH_PATH}/{arch}/"
+
+        def entry(part):
+            f = b.files[part]
+            return {"url": base + f["name"], "sha256": f["sha256"], "size": f["size"]}
+        m = {"version": b.version, "title": f"TECHO5 {b.version} (from the controller)",
+             "notes": b.notes or "A build of your own, offered by your TECHO5 controller.",
+             "binaries": {arch: entry("binary")}}
+        if "rootfs" in b.files:
+            m["rootfs"] = {arch: entry("rootfs")}
+        return json.dumps(m, separators=(",", ":"), sort_keys=True).encode()
+
+
+def spool(dir_: Path) -> Path:
+    dir_.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix="upload-", dir=dir_)
+    os.close(fd)
+    return Path(name)
+
+
+def _main(argv: list[str] | None = None) -> int:
+    import argparse
+    p = argparse.ArgumentParser(prog="python -m techo5ctl.firmware")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("key", help="print the public key builds are stamped with")
+    sub.add_parser("list")
+    a = sub.add_parser("add")
+    a.add_argument("--arch", required=True)
+    a.add_argument("--version", required=True)
+    a.add_argument("--binary", required=True)
+    a.add_argument("--rootfs")
+    a.add_argument("--notes", default="")
+    r = sub.add_parser("remove")
+    r.add_argument("--arch", required=True)
+    args = p.parse_args(argv)
+    store = Store(os.environ.get("DATA_DIR", "/app/data"))
+    if args.cmd == "key":
+        print(store.public_key())
+    elif args.cmd == "list":
+        for b in store.list():
+            print(json.dumps(b.public()))
+    elif args.cmd == "add":
+        # Copies first: add() moves what it is given, and the caller's files are theirs.
+        tmp = store.dir / ".incoming"
+        bin_ = spool(tmp)
+        shutil.copyfile(args.binary, bin_)
+        rfs = None
+        if args.rootfs:
+            rfs = spool(tmp)
+            shutil.copyfile(args.rootfs, rfs)
+        try:
+            b = store.add(args.arch, args.version, bin_, rfs, args.notes)
+        except FirmwareError as e:
+            bin_.unlink(missing_ok=True)
+            if rfs:
+                rfs.unlink(missing_ok=True)
+            print(f"error: {e}")
+            return 1
+        print(json.dumps(b.public()))
+    elif args.cmd == "remove":
+        print("removed" if store.remove(args.arch) else "nothing to remove")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

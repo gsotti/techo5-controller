@@ -1,0 +1,4172 @@
+{
+ "actions": [
+  "reset_for_someone_else",
+  "settings_lock_pin",
+  "recordings",
+  "turn_audio",
+  "media_title",
+  "voice_effect",
+  "timer_start",
+  "timer_cancel",
+  "timer_start_silent",
+  "timer_pause",
+  "timer_resume",
+  "timer_add",
+  "timer_remove",
+  "reminder_set",
+  "alarm_set",
+  "alarm_set_silent",
+  "alarm_set_light_only",
+  "alarm_wake_with",
+  "alarm_snooze_for",
+  "alarm_delete",
+  "alarm_delete_id",
+  "alarm_turn_off",
+  "alarm_turn_on",
+  "alarm_turn_off_id",
+  "alarm_turn_on_id",
+  "alarm_update_id",
+  "alarms_list",
+  "alarms_follow",
+  "home_cameras",
+  "home_show_camera",
+  "home_show_camera_sound",
+  "home_show_cameras",
+  "home_assistant",
+  "home_go2rtc",
+  "home_slideshow",
+  "calendar_sources",
+  "todo_lists",
+  "home_location",
+  "home_camera_buttons",
+  "home_glance",
+  "media_station",
+  "home_weather",
+  "home_radio",
+  "dashboard_server",
+  "dashboard_path",
+  "dashboard_show",
+  "dashboard_show_view",
+  "dashboard_hide",
+  "cast_key",
+  "deck_press",
+  "play_video",
+  "stop_video",
+  "pause_video",
+  "resume_video",
+  "wake_clips",
+  "wake_clip_audio",
+  "screen_night_hours",
+  "screen_weekend_night_hours",
+  "calendar_popup_sources",
+  "calendar_show",
+  "todo_show",
+  "weather_show",
+  "radar_show",
+  "notify",
+  "notify_sized",
+  "notify_picture",
+  "notify_picture_sized",
+  "notify_clear",
+  "notify_buttons",
+  "notify_critical",
+  "copy_settings",
+  "phone_account",
+  "phone_call",
+  "phone_call_named",
+  "phone_contacts",
+  "intercom_call",
+  "phone_answer",
+  "phone_hangup",
+  "qr_scan",
+  "setup_https_certificate",
+  "setup_https_remove",
+  "announce_house",
+  "addon_command",
+  "leave_home_assistant"
+ ],
+ "board": "cronos",
+ "entities": [
+  {
+   "kind": "text_sensor",
+   "object_id": "last_wake_word",
+   "name": "Last wake word",
+   "icon": "mdi:account-voice",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "last_heard",
+   "name": "Last heard",
+   "icon": "mdi:ear-hearing",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "last_reply",
+   "name": "Last reply",
+   "icon": "mdi:message-text",
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "send_voice_text",
+   "name": "Send voice text",
+   "icon": "mdi:message-lock",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "other",
+   "object_id": "button_mute",
+   "name": ""
+  },
+  {
+   "kind": "other",
+   "object_id": "button_volume_down",
+   "name": ""
+  },
+  {
+   "kind": "other",
+   "object_id": "button_volume_up",
+   "name": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "microphone_asp_selected",
+   "name": "Microphone ASP selected",
+   "icon": "mdi:microphone-settings",
+   "category": 1,
+   "device_id": 2,
+   "options": [
+    "Built-in",
+    "External"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "microphone_asp_active",
+   "name": "Microphone ASP active",
+   "icon": "mdi:microphone",
+   "category": 2,
+   "device_id": 2,
+   "value": "Built-in"
+  },
+  {
+   "kind": "select",
+   "object_id": "microphone_mixing",
+   "name": "Microphone mixing",
+   "icon": "mdi:microphone-settings",
+   "category": 1,
+   "device_id": 2,
+   "options": [
+    "Center mic",
+    "All microphones"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "microphone_gain",
+   "name": "Microphone gain",
+   "icon": "mdi:volume-plus",
+   "category": 1,
+   "device_id": 2,
+   "unit": "dB",
+   "min": 0,
+   "max": 59,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "switch",
+   "object_id": "microphone_leveling",
+   "name": "Microphone leveling",
+   "icon": "mdi:signal-variant",
+   "category": 1,
+   "device_id": 2,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "microphone_cancel_echo",
+   "name": "Microphone echo cancellation",
+   "icon": "mdi:waveform",
+   "category": 1,
+   "device_id": 2,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "microphone_echo_canceller",
+   "name": "Microphone echo canceller",
+   "icon": "mdi:waveform",
+   "category": 1,
+   "device_id": 2,
+   "options": [
+    "Built-in"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "microphone_noise_reduction",
+   "name": "Microphone noise reduction",
+   "icon": "mdi:blur-off",
+   "category": 1,
+   "device_id": 2,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "microphone_end_of_speech",
+   "name": "End of speech on the device",
+   "icon": "mdi:account-voice",
+   "category": 1,
+   "device_id": 2,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "microphone_preroll_with_sound",
+   "name": "Microphone pre-roll with wake sound",
+   "icon": "mdi:account-voice",
+   "category": 1,
+   "device_id": 2,
+   "value": false
+  },
+  {
+   "kind": "number",
+   "object_id": "microphone_end_of_speech_pause",
+   "name": "End of speech pause",
+   "icon": "mdi:timer-sand",
+   "category": 1,
+   "device_id": 2,
+   "unit": "s",
+   "min": 0.6,
+   "max": 2,
+   "step": 0.1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "microphone_sensitivity",
+   "name": "Room sensitivity",
+   "icon": "mdi:motion-sensor",
+   "category": 1,
+   "device_id": 2,
+   "unit": "dB",
+   "min": 4,
+   "max": 20,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "switch",
+   "object_id": "ambient_noise_sensor",
+   "name": "Ambient noise sensor",
+   "icon": "mdi:ear-hearing",
+   "category": 1,
+   "device_id": 2,
+   "value": false
+  },
+  {
+   "kind": "sensor",
+   "object_id": "ambient_noise",
+   "name": "Ambient noise",
+   "icon": "mdi:ear-hearing",
+   "device_id": 2,
+   "unit": "dBFS",
+   "value": 0
+  },
+  {
+   "kind": "switch",
+   "object_id": "clap_gesture",
+   "name": "Clap gesture",
+   "icon": "mdi:hand-clap",
+   "category": 1,
+   "device_id": 2,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "clap_sensitivity",
+   "name": "Clap sensitivity",
+   "icon": "mdi:hand-clap",
+   "category": 1,
+   "device_id": 2,
+   "options": [
+    "Normal",
+    "Strict"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "camera_web_access",
+   "name": "Camera web access",
+   "icon": "mdi:webcam",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_web_access",
+   "name": "Screen web access",
+   "icon": "mdi:monitor-screenshot",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "talk_back",
+   "name": "Talk through cameras",
+   "icon": "mdi:account-voice",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "settings_lock",
+   "name": "Settings lock",
+   "icon": "mdi:lock",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "record_takes",
+   "name": "Record takes of a word",
+   "icon": "mdi:microphone-message",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "baby_monitor",
+   "name": "Baby monitor",
+   "icon": "mdi:baby-face-outline",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "number",
+   "object_id": "keep_recordings_1",
+   "name": "Recordings kept",
+   "icon": "mdi:record-rec",
+   "category": 1,
+   "device_id": 4,
+   "min": 0,
+   "max": 10,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "keep_recordings_2",
+   "name": "Recordings kept",
+   "icon": "mdi:record-rec",
+   "category": 1,
+   "device_id": 5,
+   "min": 0,
+   "max": 10,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "button",
+   "object_id": "cancel_request",
+   "name": "Cancel request",
+   "icon": "mdi:account-voice-off"
+  },
+  {
+   "kind": "button",
+   "object_id": "wake_assistant_1",
+   "name": "Wake",
+   "icon": "mdi:account-voice",
+   "device_id": 4
+  },
+  {
+   "kind": "number",
+   "object_id": "wake_threshold_1",
+   "name": "Wake word threshold",
+   "icon": "mdi:tune",
+   "category": 1,
+   "device_id": 4,
+   "min": 0.5,
+   "max": 0.99,
+   "step": 0.01,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "wake_playing_threshold_1",
+   "name": "Wake word threshold (playing)",
+   "icon": "mdi:tune",
+   "category": 1,
+   "device_id": 4,
+   "min": 0.5,
+   "max": 0.99,
+   "step": 0.01,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "select",
+   "object_id": "wake_tone_1",
+   "name": "Wake word tone",
+   "icon": "mdi:music-note",
+   "category": 1,
+   "device_id": 4,
+   "options": [
+    "Home Assistant",
+    "None",
+    "Chirp",
+    "Ding",
+    "Rise"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "reply_delivery_1",
+   "name": "Reply delivery",
+   "icon": "mdi:download-network",
+   "category": 1,
+   "device_id": 4,
+   "options": [
+    "Whole file",
+    "Streamed",
+    "Early"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "reply_buffer_1",
+   "name": "Reply buffer",
+   "icon": "mdi:buffer",
+   "category": 1,
+   "device_id": 4,
+   "unit": "ms",
+   "min": 0,
+   "max": 3000,
+   "step": 50,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "follow_up_1",
+   "name": "Follow-up time",
+   "icon": "mdi:comment-question-outline",
+   "category": 1,
+   "device_id": 4,
+   "unit": "s",
+   "min": 0,
+   "max": 30,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "follow_ups_1",
+   "name": "Follow-ups in a row",
+   "icon": "mdi:repeat",
+   "category": 1,
+   "device_id": 4,
+   "min": 0,
+   "max": 10,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "select",
+   "object_id": "follow_up_tone_1",
+   "name": "Follow-up tone",
+   "icon": "mdi:music-note",
+   "category": 1,
+   "device_id": 4,
+   "options": [
+    "Default",
+    "Home Assistant",
+    "None",
+    "Chirp",
+    "Ding",
+    "Rise"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "max_listen_1",
+   "name": "Max listening time",
+   "icon": "mdi:timer-outline",
+   "category": 1,
+   "device_id": 4,
+   "unit": "s",
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "max_think_1",
+   "name": "Max thinking time",
+   "icon": "mdi:timer-sand",
+   "category": 1,
+   "device_id": 4,
+   "unit": "s",
+   "min": 5,
+   "max": 300,
+   "step": 5,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "button",
+   "object_id": "wake_assistant_2",
+   "name": "Wake",
+   "icon": "mdi:account-voice",
+   "device_id": 5
+  },
+  {
+   "kind": "number",
+   "object_id": "wake_threshold_2",
+   "name": "Wake word threshold",
+   "icon": "mdi:tune",
+   "category": 1,
+   "device_id": 5,
+   "min": 0.5,
+   "max": 0.99,
+   "step": 0.01,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "wake_playing_threshold_2",
+   "name": "Wake word threshold (playing)",
+   "icon": "mdi:tune",
+   "category": 1,
+   "device_id": 5,
+   "min": 0.5,
+   "max": 0.99,
+   "step": 0.01,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "select",
+   "object_id": "wake_tone_2",
+   "name": "Wake word tone",
+   "icon": "mdi:music-note",
+   "category": 1,
+   "device_id": 5,
+   "options": [
+    "Home Assistant",
+    "None",
+    "Chirp",
+    "Ding",
+    "Rise"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "reply_delivery_2",
+   "name": "Reply delivery",
+   "icon": "mdi:download-network",
+   "category": 1,
+   "device_id": 5,
+   "options": [
+    "Whole file",
+    "Streamed",
+    "Early"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "reply_buffer_2",
+   "name": "Reply buffer",
+   "icon": "mdi:buffer",
+   "category": 1,
+   "device_id": 5,
+   "unit": "ms",
+   "min": 0,
+   "max": 3000,
+   "step": 50,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "follow_up_2",
+   "name": "Follow-up time",
+   "icon": "mdi:comment-question-outline",
+   "category": 1,
+   "device_id": 5,
+   "unit": "s",
+   "min": 0,
+   "max": 30,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "follow_ups_2",
+   "name": "Follow-ups in a row",
+   "icon": "mdi:repeat",
+   "category": 1,
+   "device_id": 5,
+   "min": 0,
+   "max": 10,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "select",
+   "object_id": "follow_up_tone_2",
+   "name": "Follow-up tone",
+   "icon": "mdi:music-note",
+   "category": 1,
+   "device_id": 5,
+   "options": [
+    "Default",
+    "Home Assistant",
+    "None",
+    "Chirp",
+    "Ding",
+    "Rise"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "max_listen_2",
+   "name": "Max listening time",
+   "icon": "mdi:timer-outline",
+   "category": 1,
+   "device_id": 5,
+   "unit": "s",
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "max_think_2",
+   "name": "Max thinking time",
+   "icon": "mdi:timer-sand",
+   "category": 1,
+   "device_id": 5,
+   "unit": "s",
+   "min": 5,
+   "max": 300,
+   "step": 5,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "other",
+   "object_id": "speaker",
+   "name": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "volume",
+   "name": "Volume",
+   "icon": "mdi:volume-high",
+   "min": 0,
+   "max": 30,
+   "step": 1,
+   "mode": 2,
+   "value": 0
+  },
+  {
+   "kind": "binary_sensor",
+   "object_id": "headphones",
+   "name": "Headphones",
+   "icon": "mdi:headphones",
+   "category": 2,
+   "device_id": 3,
+   "device_class": "plug",
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "voice_resampling",
+   "name": "Voice resampling",
+   "icon": "mdi:sine-wave",
+   "category": 1,
+   "device_id": 3,
+   "options": [
+    "Band limited",
+    "Linear",
+    "Repeat samples"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "media_on_turn",
+   "name": "Music during a turn",
+   "icon": "mdi:music-note-eighth",
+   "category": 1,
+   "device_id": 3,
+   "options": [
+    "Duck",
+    "Pause"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "media_duck_level",
+   "name": "Music ducking",
+   "icon": "mdi:volume-medium",
+   "category": 1,
+   "device_id": 3,
+   "unit": "dB",
+   "min": -40,
+   "max": -3,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "switch",
+   "object_id": "speaker_eq",
+   "name": "Speaker EQ",
+   "icon": "mdi:equalizer",
+   "category": 1,
+   "device_id": 3,
+   "value": false
+  },
+  {
+   "kind": "number",
+   "object_id": "bass",
+   "name": "Bass",
+   "icon": "mdi:tune-vertical",
+   "category": 1,
+   "device_id": 3,
+   "unit": "dB",
+   "min": -6,
+   "max": 6,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "treble",
+   "name": "Treble",
+   "icon": "mdi:tune-vertical",
+   "category": 1,
+   "device_id": 3,
+   "unit": "dB",
+   "min": -6,
+   "max": 6,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "select",
+   "object_id": "quiet_hours",
+   "name": "Quiet hours",
+   "icon": "mdi:volume-off",
+   "category": 1,
+   "device_id": 3,
+   "options": [
+    "Off",
+    "10 PM – 7 AM",
+    "10 PM – 6 AM",
+    "11 PM – 7 AM",
+    "12 AM – 7 AM",
+    "9 PM – 7 AM",
+    "11 PM – 8 AM"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "night_volume",
+   "name": "Night volume",
+   "icon": "mdi:volume-low",
+   "category": 1,
+   "device_id": 3,
+   "min": 0,
+   "max": 30,
+   "step": 1,
+   "mode": 2,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "voice_volume",
+   "name": "Voice volume",
+   "icon": "mdi:account-voice",
+   "category": 1,
+   "device_id": 3,
+   "unit": "steps",
+   "min": -30,
+   "max": 30,
+   "step": 1,
+   "mode": 2,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "call_volume",
+   "name": "Call volume",
+   "icon": "mdi:phone-in-talk",
+   "category": 1,
+   "device_id": 3,
+   "unit": "steps",
+   "min": -30,
+   "max": 30,
+   "step": 1,
+   "mode": 2,
+   "value": 0
+  },
+  {
+   "kind": "switch",
+   "object_id": "duck_on_near_miss",
+   "name": "Duck after a near miss",
+   "icon": "mdi:volume-low",
+   "category": 1,
+   "device_id": 3,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "home_assistant_sounds",
+   "name": "Home Assistant sounds for muting and timers",
+   "icon": "mdi:home-sound-in",
+   "category": 1,
+   "device_id": 3,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "louder_speech",
+   "name": "Louder speech",
+   "icon": "mdi:account-voice",
+   "category": 1,
+   "device_id": 3,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "clearer_speech",
+   "name": "Clearer speech",
+   "icon": "mdi:account-voice",
+   "category": 1,
+   "device_id": 3,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "sleep_timer",
+   "name": "Sleep timer",
+   "icon": "mdi:sleep",
+   "category": 1,
+   "options": [
+    "Off",
+    "15 minutes",
+    "30 minutes",
+    "45 minutes",
+    "1 hour",
+    "1 hour 30 minutes",
+    "2 hours"
+   ],
+   "value": "Off"
+  },
+  {
+   "kind": "button",
+   "object_id": "next_track",
+   "name": "Next track",
+   "icon": "mdi:skip-next"
+  },
+  {
+   "kind": "button",
+   "object_id": "previous_track",
+   "name": "Previous track",
+   "icon": "mdi:skip-previous"
+  },
+  {
+   "kind": "select",
+   "object_id": "noise_layer_1",
+   "name": "White noise layer 1",
+   "icon": "mdi:blur",
+   "device_id": 3,
+   "options": [
+    "None",
+    "White",
+    "Pink",
+    "Brown",
+    "Rain",
+    "Ocean",
+    "Brook",
+    "Wind",
+    "Fire",
+    "Crickets",
+    "Fan",
+    "Cabin"
+   ],
+   "value": "None"
+  },
+  {
+   "kind": "select",
+   "object_id": "noise_layer_2",
+   "name": "White noise layer 2",
+   "icon": "mdi:blur",
+   "device_id": 3,
+   "options": [
+    "None",
+    "White",
+    "Pink",
+    "Brown",
+    "Rain",
+    "Ocean",
+    "Brook",
+    "Wind",
+    "Fire",
+    "Crickets",
+    "Fan",
+    "Cabin"
+   ],
+   "value": "None"
+  },
+  {
+   "kind": "switch",
+   "object_id": "sendspin",
+   "name": "Sendspin",
+   "icon": "mdi:speaker-multiple",
+   "category": 1,
+   "device_id": 3,
+   "value": false
+  },
+  {
+   "kind": "number",
+   "object_id": "sendspin_delay",
+   "name": "Sendspin delay",
+   "icon": "mdi:timer-sand",
+   "category": 1,
+   "device_id": 3,
+   "unit": "ms",
+   "min": 0,
+   "max": 1000,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "sendspin_state",
+   "name": "Sendspin state",
+   "icon": "mdi:lan-connect",
+   "category": 2,
+   "device_id": 3,
+   "value": "off"
+  },
+  {
+   "kind": "switch",
+   "object_id": "snapcast",
+   "name": "Snapcast",
+   "icon": "mdi:speaker-multiple",
+   "category": 1,
+   "device_id": 3,
+   "value": false
+  },
+  {
+   "kind": "text",
+   "object_id": "snapcast_server",
+   "name": "Snapcast server",
+   "icon": "mdi:server-network",
+   "category": 1,
+   "device_id": 3,
+   "max_length": 255,
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "snapcast_state",
+   "name": "Snapcast state",
+   "icon": "mdi:lan-connect",
+   "category": 2,
+   "device_id": 3,
+   "value": "off"
+  },
+  {
+   "kind": "select",
+   "object_id": "wake_call_1",
+   "name": "Call on wake word",
+   "icon": "mdi:phone-outgoing",
+   "category": 1,
+   "device_id": 4,
+   "options": [
+    "Off"
+   ],
+   "value": "Off"
+  },
+  {
+   "kind": "select",
+   "object_id": "wake_call_2",
+   "name": "Call on wake word",
+   "icon": "mdi:phone-outgoing",
+   "category": 1,
+   "device_id": 5,
+   "options": [
+    "Off"
+   ],
+   "value": "Off"
+  },
+  {
+   "kind": "switch",
+   "object_id": "mic_mute",
+   "name": "Microphone mute",
+   "icon": "mdi:microphone-off",
+   "device_id": 2,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "mute_led_brightness",
+   "name": "Mute LED brightness",
+   "icon": "mdi:brightness-6",
+   "category": 1,
+   "device_id": 2,
+   "options": [
+    "Dim",
+    "Bright"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "timers",
+   "name": "Timers",
+   "icon": "mdi:timer-outline",
+   "category": 2,
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "next_timer_ends",
+   "name": "Next timer ends",
+   "icon": "mdi:timer-sand",
+   "device_class": "timestamp",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "next_timer",
+   "name": "Next timer",
+   "icon": "mdi:timer-outline",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "next_alarm",
+   "name": "Next alarm",
+   "icon": "mdi:alarm",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "next_scheduled_alarm",
+   "name": "Next scheduled alarm",
+   "icon": "mdi:alarm-check",
+   "device_class": "timestamp",
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "alarms_on",
+   "name": "Alarms on",
+   "icon": "mdi:alarm-multiple",
+   "value": false
+  },
+  {
+   "kind": "button",
+   "object_id": "alarm_stop",
+   "name": "Stop alarm or timer",
+   "icon": "mdi:alarm-off"
+  },
+  {
+   "kind": "button",
+   "object_id": "alarm_snooze",
+   "name": "Snooze alarm",
+   "icon": "mdi:alarm-snooze"
+  },
+  {
+   "kind": "select",
+   "object_id": "alarm_sound",
+   "name": "Alarm sound",
+   "icon": "mdi:alarm-bell",
+   "category": 1,
+   "options": [
+    "Home Assistant",
+    "Beeps",
+    "Chimes",
+    "Bells",
+    "Gentle",
+    "Pulse",
+    "Your own"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "alarm_words",
+   "name": "Alarm words",
+   "icon": "mdi:account-voice",
+   "category": 1,
+   "options": [
+    "Its words",
+    "The time and its words",
+    "Nothing"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "alarm_gets_louder",
+   "name": "Alarm gets louder",
+   "icon": "mdi:volume-plus",
+   "category": 1,
+   "options": [
+    "Full at once",
+    "Over 30 seconds",
+    "Over 1 minute",
+    "Over 2 minutes",
+    "Over 5 minutes"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "alarm_snooze_length",
+   "name": "Snooze length",
+   "icon": "mdi:alarm-snooze",
+   "category": 1,
+   "unit": "min",
+   "min": 1,
+   "max": 30,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "alarm_ring_length",
+   "name": "Alarm ring length",
+   "icon": "mdi:alarm-bell",
+   "category": 1,
+   "unit": "min",
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "ring_volume",
+   "name": "Ring volume",
+   "icon": "mdi:bell-ring",
+   "category": 1,
+   "min": 0,
+   "max": 30,
+   "step": 1,
+   "mode": 2,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "wake_light_minutes",
+   "name": "Wake light minutes",
+   "icon": "mdi:weather-sunset-up",
+   "category": 1,
+   "unit": "min",
+   "min": 0,
+   "max": 30,
+   "step": 5,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "wake_light_brightness",
+   "name": "Wake light brightness",
+   "icon": "mdi:weather-sunset-up",
+   "unit": "%",
+   "value": 0
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "wake_light_color",
+   "name": "Wake light color",
+   "icon": "mdi:palette",
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "wall_clock",
+   "name": "Wall clock",
+   "icon": "mdi:clock-outline",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "button",
+   "object_id": "wall_clock_pair",
+   "name": "Pair wall clock",
+   "icon": "mdi:bluetooth-connect",
+   "category": 1
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "wall_clock_status",
+   "name": "Wall clock status",
+   "icon": "mdi:bluetooth",
+   "category": 2,
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "missed_ring",
+   "name": "Missed ring",
+   "icon": "mdi:bell-alert-outline",
+   "value": ""
+  },
+  {
+   "kind": "binary_sensor",
+   "object_id": "sounding",
+   "name": "Sounding",
+   "icon": "mdi:bell-ring",
+   "value": false
+  },
+  {
+   "kind": "binary_sensor",
+   "object_id": "alarm_sounding",
+   "name": "Alarm sounding",
+   "icon": "mdi:alarm-bell",
+   "value": false
+  },
+  {
+   "kind": "binary_sensor",
+   "object_id": "timer_sounding",
+   "name": "Timer sounding",
+   "icon": "mdi:timer-alert-outline",
+   "value": false
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "sounding_what",
+   "name": "Sounding what",
+   "icon": "mdi:bell-badge-outline",
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "weather_source",
+   "name": "Weather source",
+   "icon": "mdi:weather-partly-cloudy",
+   "category": 1,
+   "options": [
+    "None",
+    "weather.forecast_home"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "now_playing_follows",
+   "name": "Now Playing follows",
+   "icon": "mdi:speaker-multiple",
+   "category": 1,
+   "options": [
+    "None"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "lyrics",
+   "name": "Lyrics",
+   "icon": "mdi:script-text-outline",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "radar_source",
+   "name": "Radar source",
+   "icon": "mdi:radar",
+   "category": 1,
+   "options": [
+    "Automatic",
+    "NWS (U.S.)",
+    "RainViewer"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "weather_alerts",
+   "name": "Weather alerts",
+   "icon": "mdi:alert",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "camera_sound",
+   "name": "Camera sound",
+   "icon": "mdi:volume-high",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "camera_live",
+   "name": "Live camera video",
+   "icon": "mdi:cctv",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "slideshow_mode",
+   "name": "Slideshow",
+   "icon": "mdi:image-multiple",
+   "category": 1,
+   "options": [
+    "Off",
+    "Background",
+    "Screensaver"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "slideshow_screensaver_overlay",
+   "name": "Screensaver clock",
+   "icon": "mdi:clock-outline",
+   "category": 1,
+   "options": [
+    "Off",
+    "Small",
+    "Medium",
+    "Normal"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "slideshow_screensaver_position",
+   "name": "Screensaver clock position",
+   "icon": "mdi:format-vertical-align-center",
+   "category": 1,
+   "options": [
+    "Top",
+    "Center",
+    "Bottom"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "slideshow_screensaver_idle",
+   "name": "Screensaver idle wait",
+   "icon": "mdi:timer-sand",
+   "category": 1,
+   "unit": "min",
+   "min": 1,
+   "max": 60,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "slideshow_interval",
+   "name": "Slideshow time per photo",
+   "icon": "mdi:timer-outline",
+   "category": 1,
+   "unit": "s",
+   "min": 5,
+   "max": 3600,
+   "step": 5,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "switch",
+   "object_id": "slideshow_shuffle",
+   "name": "Slideshow shuffle",
+   "icon": "mdi:shuffle-variant",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "slideshow_subfolders",
+   "name": "Slideshow includes subfolders",
+   "icon": "mdi:folder-multiple-image",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "slideshow_weather_art",
+   "name": "Weather art",
+   "icon": "mdi:image-filter-hdr",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "slideshow_whole_photo",
+   "name": "Slideshow whole photo",
+   "icon": "mdi:fit-to-screen-outline",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "slideshow_folder",
+   "name": "Slideshow folder",
+   "icon": "mdi:folder-image",
+   "category": 2,
+   "value": ""
+  },
+  {
+   "kind": "text",
+   "object_id": "slideshow_source",
+   "name": "Slideshow source",
+   "icon": "mdi:folder-image",
+   "category": 1,
+   "max_length": 255,
+   "value": ""
+  },
+  {
+   "kind": "text",
+   "object_id": "slideshow_sources",
+   "name": "Slideshow extra sources",
+   "icon": "mdi:folder-multiple-image",
+   "category": 1,
+   "max_length": 255,
+   "value": ""
+  },
+  {
+   "kind": "text",
+   "object_id": "slideshow_exclude",
+   "name": "Slideshow exclude",
+   "icon": "mdi:folder-remove-outline",
+   "category": 1,
+   "max_length": 255,
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "slideshow_scan",
+   "name": "Slideshow scan",
+   "icon": "mdi:image-search-outline",
+   "category": 2,
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "slideshow_pairs",
+   "name": "Slideshow photo pairs",
+   "icon": "mdi:view-split-vertical",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "slideshow_caption",
+   "name": "Slideshow date and place",
+   "icon": "mdi:map-marker-outline",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "slideshow_screensaver_weather",
+   "name": "Screensaver weather",
+   "icon": "mdi:weather-partly-cloudy",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "slideshow_countdown",
+   "name": "Photo countdown",
+   "icon": "mdi:timer-sand",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "slideshow_memories",
+   "name": "Slideshow on this day",
+   "icon": "mdi:calendar-star",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "immich_favorites",
+   "name": "Immich favorites only",
+   "icon": "mdi:heart-outline",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "text",
+   "object_id": "immich_person",
+   "name": "Immich person",
+   "icon": "mdi:account-outline",
+   "category": 1,
+   "max_length": 100,
+   "value": ""
+  },
+  {
+   "kind": "text",
+   "object_id": "immich_from",
+   "name": "Immich first day",
+   "icon": "mdi:calendar-range",
+   "category": 1,
+   "max_length": 10,
+   "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+   "value": ""
+  },
+  {
+   "kind": "text",
+   "object_id": "immich_to",
+   "name": "Immich last day",
+   "icon": "mdi:calendar-range",
+   "category": 1,
+   "max_length": 10,
+   "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "radio_station",
+   "name": "Radio station",
+   "icon": "mdi:radio",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "radio_artist",
+   "name": "Radio artist",
+   "icon": "mdi:account-music",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "radio_title",
+   "name": "Radio title",
+   "icon": "mdi:music-note",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "now_playing_source",
+   "name": "Now playing source",
+   "icon": "mdi:cast-audio",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "now_playing_title",
+   "name": "Now playing title",
+   "icon": "mdi:music-note",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "now_playing_artist",
+   "name": "Now playing artist",
+   "icon": "mdi:account-music",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "now_playing_album",
+   "name": "Now playing album",
+   "icon": "mdi:album",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "now_playing_state",
+   "name": "Now playing state",
+   "icon": "mdi:play-pause",
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_dashboard",
+   "name": "Dashboard",
+   "icon": "mdi:view-dashboard",
+   "category": 1,
+   "options": [
+    "Off",
+    "Drawn on the device",
+    "Streamed",
+    "Tessera"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_dashboard_idle",
+   "name": "Dashboard when idle",
+   "icon": "mdi:view-dashboard-outline",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_dashboard_kiosk",
+   "name": "Dashboard without its header",
+   "icon": "mdi:fullscreen",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_dashboard_view",
+   "name": "Dashboard to show",
+   "icon": "mdi:view-dashboard-variant",
+   "category": 1,
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_dashboard_return",
+   "name": "Dashboard returns to the clock after",
+   "icon": "mdi:timer-sand",
+   "category": 1,
+   "options": [
+    "30 seconds",
+    "1 minute",
+    "2 minutes",
+    "5 minutes",
+    "10 minutes",
+    "Never"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_dashboard_tiles",
+   "name": "Dashboard tiles",
+   "icon": "mdi:view-grid-outline",
+   "category": 1,
+   "options": [
+    "Normal",
+    "Large",
+    "Fill the screen"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_dashboard_layout",
+   "name": "Dashboard tile layout",
+   "icon": "mdi:view-agenda-outline",
+   "category": 1,
+   "options": [
+    "Side by side",
+    "Name below"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_dashboard_handle",
+   "name": "Show dashboard handle",
+   "icon": "mdi:drag-vertical-variant",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "cast",
+   "name": "Cast",
+   "icon": "mdi:cast",
+   "category": 1,
+   "device_id": 3,
+   "value": false
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "cast_state",
+   "name": "Cast state",
+   "icon": "mdi:cast-connected",
+   "category": 2,
+   "device_id": 3,
+   "value": "off"
+  },
+  {
+   "kind": "switch",
+   "object_id": "video",
+   "name": "Video",
+   "icon": "mdi:television-play",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "dlna_video",
+   "name": "DLNA video",
+   "icon": "mdi:cast",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "video_state",
+   "name": "Video state",
+   "icon": "mdi:television-play",
+   "value": "idle"
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "video_title",
+   "name": "Video title",
+   "icon": "mdi:filmstrip",
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "video_error",
+   "name": "Video error",
+   "icon": "mdi:television-off",
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "bluetooth_proxy",
+   "name": "Bluetooth proxy",
+   "icon": "mdi:bluetooth",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "bluetooth_proxy_connections",
+   "name": "Bluetooth proxy connections",
+   "icon": "mdi:bluetooth-connect",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "nearest_device_answers",
+   "name": "Nearest device answers",
+   "icon": "mdi:account-voice",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "number",
+   "object_id": "nearest_device_window",
+   "name": "Nearest device window",
+   "icon": "mdi:timer-sand",
+   "category": 1,
+   "unit": "ms",
+   "min": 100,
+   "max": 500,
+   "step": 10,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "nearest_device_offset",
+   "name": "Nearest device offset",
+   "icon": "mdi:tune-variant",
+   "category": 1,
+   "unit": "dB",
+   "min": -30,
+   "max": 30,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "stop_word_sensitivity",
+   "name": "Stop word threshold",
+   "icon": "mdi:hand-back-left",
+   "category": 1,
+   "device_id": 2,
+   "min": 0.5,
+   "max": 1,
+   "step": 0.01,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "select",
+   "object_id": "stop_word",
+   "name": "Stop word",
+   "icon": "mdi:hand-back-left",
+   "category": 1,
+   "device_id": 2,
+   "options": [
+    "Stop"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "hangup_word",
+   "name": "Hang-up word",
+   "icon": "mdi:phone-hangup",
+   "category": 1,
+   "device_id": 2,
+   "options": [
+    "None",
+    "Stop"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "hangup_word_threshold",
+   "name": "Hang-up word threshold",
+   "icon": "mdi:tune-vertical",
+   "category": 1,
+   "device_id": 2,
+   "min": 0.5,
+   "max": 0.99,
+   "step": 0.01,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "select",
+   "object_id": "volume_down_word",
+   "name": "Volume down word",
+   "icon": "mdi:volume-minus",
+   "category": 1,
+   "device_id": 2,
+   "options": [
+    "None"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "volume_down_word_threshold",
+   "name": "Volume down word threshold",
+   "icon": "mdi:tune-vertical",
+   "category": 1,
+   "device_id": 2,
+   "min": 0.5,
+   "max": 1,
+   "step": 0.01,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "select",
+   "object_id": "volume_up_word",
+   "name": "Volume up word",
+   "icon": "mdi:volume-plus",
+   "category": 1,
+   "device_id": 2,
+   "options": [
+    "None"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "volume_up_word_threshold",
+   "name": "Volume up word threshold",
+   "icon": "mdi:tune-vertical",
+   "category": 1,
+   "device_id": 2,
+   "min": 0.5,
+   "max": 1,
+   "step": 0.01,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "select",
+   "object_id": "next_song_word",
+   "name": "Next song word",
+   "icon": "mdi:skip-next",
+   "category": 1,
+   "device_id": 2,
+   "options": [
+    "None"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "next_song_word_threshold",
+   "name": "Next song word threshold",
+   "icon": "mdi:tune-vertical",
+   "category": 1,
+   "device_id": 2,
+   "min": 0.5,
+   "max": 1,
+   "step": 0.01,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "wake_word_load",
+   "name": "Wake word load",
+   "icon": "mdi:speedometer",
+   "category": 2,
+   "device_id": 2,
+   "unit": "%",
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "wake_frames",
+   "name": "Wake frames",
+   "icon": "mdi:waveform",
+   "category": 2,
+   "device_id": 2,
+   "unit": "/s",
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "worst_wake_frame",
+   "name": "Worst wake frame",
+   "icon": "mdi:timer-alert-outline",
+   "category": 2,
+   "device_id": 2,
+   "unit": "ms",
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "last_wake_score",
+   "name": "Last wake score",
+   "icon": "mdi:gauge",
+   "category": 2,
+   "value": 0
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "wake_word_problem",
+   "name": "Wake word problem",
+   "icon": "mdi:alert-circle-outline",
+   "category": 2,
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "wake_word_on_home_assistant",
+   "name": "Wake word on Home Assistant",
+   "icon": "mdi:home-sound-in",
+   "category": 1,
+   "device_id": 2,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "confirm_wake_with_home_assistant",
+   "name": "Confirm wake with Home Assistant",
+   "icon": "mdi:account-check",
+   "category": 1,
+   "device_id": 2,
+   "value": false
+  },
+  {
+   "kind": "number",
+   "object_id": "confirm_threshold",
+   "name": "Confirm threshold",
+   "icon": "mdi:tune-vertical",
+   "category": 1,
+   "device_id": 2,
+   "min": 0.5,
+   "max": 0.95,
+   "step": 0.01,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "confirm_below_nearest_score",
+   "name": "Confirm below nearest-device score",
+   "icon": "mdi:account-question",
+   "category": 1,
+   "device_id": 2,
+   "unit": "dB",
+   "min": 0,
+   "max": 30,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "wake_clips",
+   "name": "Wake clips",
+   "icon": "mdi:waveform",
+   "category": 2,
+   "value": 0
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "wake_clips_by_kind",
+   "name": "Wake clips by kind",
+   "icon": "mdi:waveform",
+   "category": 2,
+   "value": "mistake 0 · noise 0 · near miss 0 · wake 0"
+  },
+  {
+   "kind": "switch",
+   "object_id": "keep_wake_clips",
+   "name": "Keep wake clips",
+   "icon": "mdi:waveform",
+   "category": 1,
+   "device_id": 2,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "send_wake_clips_to",
+   "name": "Send wake clips to",
+   "icon": "mdi:cloud-upload-outline",
+   "category": 1,
+   "device_id": 2,
+   "options": [
+    "Off",
+    "Tater Trainer",
+    "wakesmith",
+    "Custom"
+   ],
+   "value": "Off"
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "wake_clips_unsent",
+   "name": "Wake clips unsent",
+   "icon": "mdi:cloud-upload-outline",
+   "category": 2,
+   "device_id": 2,
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "wake_clips_send_status",
+   "name": "Wake clip sending",
+   "icon": "mdi:cloud-alert-outline",
+   "category": 2,
+   "device_id": 2,
+   "value": ""
+  },
+  {
+   "kind": "light",
+   "object_id": "screen",
+   "name": "Screen",
+   "icon": "mdi:monitor"
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_power",
+   "name": "Screen power",
+   "icon": "mdi:monitor",
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_ignores_room_lights",
+   "name": "Screen ignores room light commands",
+   "icon": "mdi:lightbulb-group-off",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_auto_brightness",
+   "name": "Screen auto-brightness",
+   "icon": "mdi:brightness-auto",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_clock_format",
+   "name": "Clock format",
+   "icon": "mdi:clock-digital",
+   "category": 1,
+   "options": [
+    "12-hour",
+    "12-hour, no AM/PM",
+    "24-hour"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_clock_style",
+   "name": "Clock style",
+   "icon": "mdi:clock-outline",
+   "category": 1,
+   "options": [
+    "Classic",
+    "Big",
+    "Flip",
+    "LED",
+    "Analog",
+    "Words",
+    "Sun",
+    "Dashboard",
+    "Binary",
+    "World",
+    "Agenda",
+    "Glow",
+    "Nixie",
+    "Stack",
+    "Overlap",
+    "Weather"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_clock_position",
+   "name": "Clock position",
+   "icon": "mdi:clock-outline",
+   "category": 1,
+   "options": [
+    "Center",
+    "Bottom left",
+    "Bottom center",
+    "Bottom right"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_date_color",
+   "name": "Date color",
+   "icon": "mdi:palette",
+   "category": 1,
+   "options": [
+    "Default",
+    "White",
+    "Gold",
+    "Sky",
+    "Mint",
+    "Rose"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_weather_position",
+   "name": "Weather position",
+   "icon": "mdi:weather-partly-cloudy",
+   "category": 1,
+   "options": [
+    "Top left",
+    "Top right"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_glance_chip_size",
+   "name": "Glance chip size",
+   "icon": "mdi:format-size",
+   "category": 1,
+   "options": [
+    "Automatic",
+    "Small",
+    "Tiny"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_glance_with_music",
+   "name": "Chips while music plays",
+   "icon": "mdi:music-box-outline",
+   "category": 1,
+   "options": [
+    "Hide",
+    "Above the strip"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_camera_time",
+   "name": "Camera time on screen",
+   "icon": "mdi:cctv",
+   "category": 1,
+   "options": [
+    "1 minute",
+    "5 minutes",
+    "15 minutes",
+    "1 hour",
+    "Until tapped"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_camera_picture",
+   "name": "Camera picture",
+   "icon": "mdi:fit-to-screen-outline",
+   "category": 1,
+   "options": [
+    "Whole picture",
+    "Fill the screen",
+    "Camera's own size"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_camera_strips",
+   "name": "Camera strips",
+   "icon": "mdi:gradient-vertical",
+   "category": 1,
+   "options": [
+    "Solid",
+    "Fade"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_camera_strips_shade",
+   "name": "Camera strips shade",
+   "icon": "mdi:brightness-6",
+   "category": 1,
+   "options": [
+    "Light",
+    "Medium",
+    "Strong"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_answer_time",
+   "name": "Answer time on screen",
+   "icon": "mdi:message-text-clock-outline",
+   "category": 1,
+   "options": [
+    "5 seconds",
+    "10 seconds",
+    "20 seconds",
+    "Until tapped"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_turn_style",
+   "name": "Turn screen",
+   "icon": "mdi:equalizer",
+   "category": 1,
+   "options": [
+    "Classic",
+    "Wave",
+    "Bars",
+    "VU meters",
+    "Orb",
+    "HAL 9000",
+    "Face",
+    "Cue light",
+    "Cue and captions",
+    "Rainbow"
+   ],
+   "value": "Classic"
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_timer_style",
+   "name": "Timers on the clock",
+   "icon": "mdi:timer-outline",
+   "category": 1,
+   "options": [
+    "Line",
+    "Ring",
+    "Corner",
+    "Banner",
+    "Big"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_skin",
+   "name": "Screen skin",
+   "icon": "mdi:palette-swatch-variant",
+   "category": 1,
+   "options": [
+    "None",
+    "LCARS",
+    "E-ink",
+    "Synthwave",
+    "HAL 9000",
+    "Commodore 64",
+    "TECHO5 BASIC",
+    "Prairie",
+    "Control room",
+    "Big and plain",
+    "Earthrise",
+    "Field notes"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_call_button",
+   "name": "Call button on the home screen",
+   "icon": "mdi:phone",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "button",
+   "object_id": "slideshow_screensaver_show",
+   "name": "Show screensaver",
+   "icon": "mdi:image-multiple"
+  },
+  {
+   "kind": "button",
+   "object_id": "slideshow_screensaver_hide",
+   "name": "Hide screensaver",
+   "icon": "mdi:image-off"
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_call_screen",
+   "name": "Call screen",
+   "icon": "mdi:phone-in-talk",
+   "category": 1,
+   "options": [
+    "Full screen",
+    "Hang-up button",
+    "Hang-up button and details"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_weather_animation",
+   "name": "Weather animation",
+   "icon": "mdi:weather-pouring",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_night_warmth",
+   "name": "Night warmth",
+   "icon": "mdi:weather-night",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_language",
+   "name": "Screen language",
+   "icon": "mdi:translate",
+   "category": 1,
+   "options": [
+    "Match all",
+    "English",
+    "Català",
+    "Valencià",
+    "Deutsch",
+    "Español",
+    "Français",
+    "Galego",
+    "Italiano",
+    "Nederlands",
+    "Polski",
+    "Português",
+    "Română",
+    "Русский",
+    "Türkçe",
+    "日本語"
+   ],
+   "value": "Match all"
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_now_playing",
+   "name": "Now playing",
+   "icon": "mdi:music-box-outline",
+   "category": 1,
+   "options": [
+    "Full page",
+    "Strip after 10 s",
+    "Strip after 30 s",
+    "Strip at once"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_theme",
+   "name": "Theme",
+   "icon": "mdi:palette",
+   "category": 1,
+   "options": [
+    "Walnut",
+    "Slate",
+    "Midnight",
+    "Forest",
+    "Plum",
+    "Ocean",
+    "Ember",
+    "Mint",
+    "Lavender",
+    "Graphite",
+    "Cherry",
+    "Paper",
+    "Linen",
+    "Custom"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_light_theme",
+   "name": "Light theme",
+   "icon": "mdi:palette-outline",
+   "category": 1,
+   "options": [
+    "Walnut",
+    "Slate",
+    "Midnight",
+    "Forest",
+    "Plum",
+    "Ocean",
+    "Ember",
+    "Mint",
+    "Lavender",
+    "Graphite",
+    "Cherry",
+    "Paper",
+    "Linen",
+    "Custom"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_theme_mode",
+   "name": "Theme mode",
+   "icon": "mdi:theme-light-dark",
+   "category": 1,
+   "options": [
+    "Dark",
+    "Light",
+    "Auto"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_night_hours",
+   "name": "Night hours",
+   "icon": "mdi:weather-night",
+   "category": 1,
+   "options": [
+    "Never",
+    "22:00 – 06:00",
+    "23:00 – 06:00",
+    "00:00 – 07:00",
+    "21:00 – 07:00",
+    "23:00 – 08:00",
+    "Custom",
+    "Controlled by Home Assistant"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_night_start",
+   "name": "Night starts",
+   "icon": "mdi:weather-sunset-down",
+   "category": 1,
+   "options": [
+    "00:00",
+    "00:15",
+    "00:30",
+    "00:45",
+    "01:00",
+    "01:15",
+    "01:30",
+    "01:45",
+    "02:00",
+    "02:15",
+    "02:30",
+    "02:45",
+    "03:00",
+    "03:15",
+    "03:30",
+    "03:45",
+    "04:00",
+    "04:15",
+    "04:30",
+    "04:45",
+    "05:00",
+    "05:15",
+    "05:30",
+    "05:45",
+    "06:00",
+    "06:15",
+    "06:30",
+    "06:45",
+    "07:00",
+    "07:15",
+    "07:30",
+    "07:45",
+    "08:00",
+    "08:15",
+    "08:30",
+    "08:45",
+    "09:00",
+    "09:15",
+    "09:30",
+    "09:45",
+    "10:00",
+    "10:15",
+    "10:30",
+    "10:45",
+    "11:00",
+    "11:15",
+    "11:30",
+    "11:45",
+    "12:00",
+    "12:15",
+    "12:30",
+    "12:45",
+    "13:00",
+    "13:15",
+    "13:30",
+    "13:45",
+    "14:00",
+    "14:15",
+    "14:30",
+    "14:45",
+    "15:00",
+    "15:15",
+    "15:30",
+    "15:45",
+    "16:00",
+    "16:15",
+    "16:30",
+    "16:45",
+    "17:00",
+    "17:15",
+    "17:30",
+    "17:45",
+    "18:00",
+    "18:15",
+    "18:30",
+    "18:45",
+    "19:00",
+    "19:15",
+    "19:30",
+    "19:45",
+    "20:00",
+    "20:15",
+    "20:30",
+    "20:45",
+    "21:00",
+    "21:15",
+    "21:30",
+    "21:45",
+    "22:00",
+    "22:15",
+    "22:30",
+    "22:45",
+    "23:00",
+    "23:15",
+    "23:30",
+    "23:45"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_night_end",
+   "name": "Night ends",
+   "icon": "mdi:weather-sunset-up",
+   "category": 1,
+   "options": [
+    "00:00",
+    "00:15",
+    "00:30",
+    "00:45",
+    "01:00",
+    "01:15",
+    "01:30",
+    "01:45",
+    "02:00",
+    "02:15",
+    "02:30",
+    "02:45",
+    "03:00",
+    "03:15",
+    "03:30",
+    "03:45",
+    "04:00",
+    "04:15",
+    "04:30",
+    "04:45",
+    "05:00",
+    "05:15",
+    "05:30",
+    "05:45",
+    "06:00",
+    "06:15",
+    "06:30",
+    "06:45",
+    "07:00",
+    "07:15",
+    "07:30",
+    "07:45",
+    "08:00",
+    "08:15",
+    "08:30",
+    "08:45",
+    "09:00",
+    "09:15",
+    "09:30",
+    "09:45",
+    "10:00",
+    "10:15",
+    "10:30",
+    "10:45",
+    "11:00",
+    "11:15",
+    "11:30",
+    "11:45",
+    "12:00",
+    "12:15",
+    "12:30",
+    "12:45",
+    "13:00",
+    "13:15",
+    "13:30",
+    "13:45",
+    "14:00",
+    "14:15",
+    "14:30",
+    "14:45",
+    "15:00",
+    "15:15",
+    "15:30",
+    "15:45",
+    "16:00",
+    "16:15",
+    "16:30",
+    "16:45",
+    "17:00",
+    "17:15",
+    "17:30",
+    "17:45",
+    "18:00",
+    "18:15",
+    "18:30",
+    "18:45",
+    "19:00",
+    "19:15",
+    "19:30",
+    "19:45",
+    "20:00",
+    "20:15",
+    "20:30",
+    "20:45",
+    "21:00",
+    "21:15",
+    "21:30",
+    "21:45",
+    "22:00",
+    "22:15",
+    "22:30",
+    "22:45",
+    "23:00",
+    "23:15",
+    "23:30",
+    "23:45"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_weekend_night_start",
+   "name": "Weekend night starts",
+   "icon": "mdi:weather-sunset-down",
+   "category": 1,
+   "options": [
+    "Same as other nights",
+    "00:00",
+    "00:15",
+    "00:30",
+    "00:45",
+    "01:00",
+    "01:15",
+    "01:30",
+    "01:45",
+    "02:00",
+    "02:15",
+    "02:30",
+    "02:45",
+    "03:00",
+    "03:15",
+    "03:30",
+    "03:45",
+    "04:00",
+    "04:15",
+    "04:30",
+    "04:45",
+    "05:00",
+    "05:15",
+    "05:30",
+    "05:45",
+    "06:00",
+    "06:15",
+    "06:30",
+    "06:45",
+    "07:00",
+    "07:15",
+    "07:30",
+    "07:45",
+    "08:00",
+    "08:15",
+    "08:30",
+    "08:45",
+    "09:00",
+    "09:15",
+    "09:30",
+    "09:45",
+    "10:00",
+    "10:15",
+    "10:30",
+    "10:45",
+    "11:00",
+    "11:15",
+    "11:30",
+    "11:45",
+    "12:00",
+    "12:15",
+    "12:30",
+    "12:45",
+    "13:00",
+    "13:15",
+    "13:30",
+    "13:45",
+    "14:00",
+    "14:15",
+    "14:30",
+    "14:45",
+    "15:00",
+    "15:15",
+    "15:30",
+    "15:45",
+    "16:00",
+    "16:15",
+    "16:30",
+    "16:45",
+    "17:00",
+    "17:15",
+    "17:30",
+    "17:45",
+    "18:00",
+    "18:15",
+    "18:30",
+    "18:45",
+    "19:00",
+    "19:15",
+    "19:30",
+    "19:45",
+    "20:00",
+    "20:15",
+    "20:30",
+    "20:45",
+    "21:00",
+    "21:15",
+    "21:30",
+    "21:45",
+    "22:00",
+    "22:15",
+    "22:30",
+    "22:45",
+    "23:00",
+    "23:15",
+    "23:30",
+    "23:45"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_weekend_night_end",
+   "name": "Weekend night ends",
+   "icon": "mdi:weather-sunset-up",
+   "category": 1,
+   "options": [
+    "Same as other nights",
+    "00:00",
+    "00:15",
+    "00:30",
+    "00:45",
+    "01:00",
+    "01:15",
+    "01:30",
+    "01:45",
+    "02:00",
+    "02:15",
+    "02:30",
+    "02:45",
+    "03:00",
+    "03:15",
+    "03:30",
+    "03:45",
+    "04:00",
+    "04:15",
+    "04:30",
+    "04:45",
+    "05:00",
+    "05:15",
+    "05:30",
+    "05:45",
+    "06:00",
+    "06:15",
+    "06:30",
+    "06:45",
+    "07:00",
+    "07:15",
+    "07:30",
+    "07:45",
+    "08:00",
+    "08:15",
+    "08:30",
+    "08:45",
+    "09:00",
+    "09:15",
+    "09:30",
+    "09:45",
+    "10:00",
+    "10:15",
+    "10:30",
+    "10:45",
+    "11:00",
+    "11:15",
+    "11:30",
+    "11:45",
+    "12:00",
+    "12:15",
+    "12:30",
+    "12:45",
+    "13:00",
+    "13:15",
+    "13:30",
+    "13:45",
+    "14:00",
+    "14:15",
+    "14:30",
+    "14:45",
+    "15:00",
+    "15:15",
+    "15:30",
+    "15:45",
+    "16:00",
+    "16:15",
+    "16:30",
+    "16:45",
+    "17:00",
+    "17:15",
+    "17:30",
+    "17:45",
+    "18:00",
+    "18:15",
+    "18:30",
+    "18:45",
+    "19:00",
+    "19:15",
+    "19:30",
+    "19:45",
+    "20:00",
+    "20:15",
+    "20:30",
+    "20:45",
+    "21:00",
+    "21:15",
+    "21:30",
+    "21:45",
+    "22:00",
+    "22:15",
+    "22:30",
+    "22:45",
+    "23:00",
+    "23:15",
+    "23:30",
+    "23:45"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_night_mode",
+   "name": "Night mode",
+   "icon": "mdi:weather-night",
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_at_night",
+   "name": "Screen at night",
+   "icon": "mdi:lightbulb-night-outline",
+   "category": 1,
+   "options": [
+    "Screen off",
+    "Night light",
+    "Night clock"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_night_clock_style",
+   "name": "Night clock style",
+   "icon": "mdi:clock-digital",
+   "category": 1,
+   "options": [
+    "Red",
+    "Red LED",
+    "Flip"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "number",
+   "object_id": "screen_night_light_level",
+   "name": "Night light brightness",
+   "icon": "mdi:lightbulb-night",
+   "category": 1,
+   "min": 1,
+   "max": 10,
+   "step": 1,
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "screen_auto_brightness_dimmest",
+   "name": "Auto-brightness dimmest",
+   "icon": "mdi:brightness-4",
+   "category": 1,
+   "unit": "%",
+   "min": 1,
+   "max": 50,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_dim_after_idle",
+   "name": "Dim after idle",
+   "icon": "mdi:brightness-auto",
+   "category": 1,
+   "options": [
+    "Never",
+    "1 minute",
+    "2 minutes",
+    "5 minutes",
+    "10 minutes",
+    "15 minutes",
+    "30 minutes"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "button",
+   "object_id": "screen_dim",
+   "name": "Dim screen",
+   "icon": "mdi:brightness-4"
+  },
+  {
+   "kind": "binary_sensor",
+   "object_id": "screen_dimmed",
+   "name": "Screen dimmed",
+   "icon": "mdi:brightness-4",
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "calendar_popups",
+   "name": "Event pop-ups",
+   "icon": "mdi:calendar-alert",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "calendar_popup_before",
+   "name": "Pop up",
+   "icon": "mdi:timer-outline",
+   "category": 1,
+   "options": [
+    "As it starts",
+    "5 minutes before",
+    "10 minutes before",
+    "15 minutes before",
+    "30 minutes before",
+    "1 hour before"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "calendar_popup_chime",
+   "name": "Pop-up chime",
+   "icon": "mdi:bell-ring-outline",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "calendar_popup_all_day",
+   "name": "All-day events",
+   "icon": "mdi:calendar-today",
+   "category": 1,
+   "options": [
+    "In the morning",
+    "Never"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "calendar_sources_chosen",
+   "name": "Calendars shown",
+   "icon": "mdi:calendar-multiple",
+   "category": 2,
+   "value": ""
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "calendar_popup_sources_chosen",
+   "name": "Calendars that pop up",
+   "icon": "mdi:calendar-alert",
+   "category": 2,
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_clock_tap",
+   "name": "Tap on the clock",
+   "icon": "mdi:gesture-tap",
+   "category": 1,
+   "options": [
+    "Assist",
+    "Dashboard",
+    "Nothing",
+    "Deck"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_clock_style_swipe",
+   "name": "Swipe between clock styles",
+   "icon": "mdi:gesture-swipe-horizontal",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_volume_swipe",
+   "name": "Swipe for volume",
+   "icon": "mdi:gesture-swipe-vertical",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_night_tap_lifts",
+   "name": "Tap lifts the night light",
+   "icon": "mdi:gesture-tap",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_night_info",
+   "name": "Night clock shows Next up and notifications",
+   "icon": "mdi:bell-ring-outline",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_font",
+   "name": "Screen font",
+   "icon": "mdi:format-font",
+   "category": 1,
+   "options": [
+    "Go",
+    "Inter",
+    "MuseoModerno",
+    "Exo",
+    "Overpass",
+    "Saira",
+    "Comic Neue",
+    "Open Sans",
+    "Google Sans Flex",
+    "Go Mono"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "screen_text_size",
+   "name": "Screen text size",
+   "icon": "mdi:format-font-size-increase",
+   "category": 1,
+   "options": [
+    "70%",
+    "80%",
+    "90%",
+    "100%",
+    "110%",
+    "125%"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "calendar_opens_on",
+   "name": "Opens on",
+   "icon": "mdi:calendar-start",
+   "category": 1,
+   "options": [
+    "Month",
+    "Week",
+    "Day",
+    "Coming up"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "calendar_day_timeline",
+   "name": "Day timeline",
+   "icon": "mdi:calendar-clock",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "calendar_coming_up_refined",
+   "name": "Coming up, one line each",
+   "icon": "mdi:format-list-bulleted",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "calendar_month_details",
+   "name": "Month details",
+   "icon": "mdi:calendar-month",
+   "category": 1,
+   "options": [
+    "Full",
+    "Simple"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "calendar_event_icons",
+   "name": "Event icons",
+   "icon": "mdi:cake-variant",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "calendar_countdowns",
+   "name": "Countdowns",
+   "icon": "mdi:timer-sand",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "calendar_week_view",
+   "name": "Week view",
+   "icon": "mdi:calendar-week",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "calendar_week_starts_monday",
+   "name": "Week starts Monday",
+   "icon": "mdi:calendar-week-begin",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "calendar_chip_size",
+   "name": "Calendar chips",
+   "icon": "mdi:label-outline",
+   "category": 1,
+   "options": [
+    "Normal",
+    "Small"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "calendar_next_up",
+   "name": "Next up on the clock",
+   "icon": "mdi:calendar-arrow-right",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "calendar_dashboard_events",
+   "name": "Dashboard events",
+   "icon": "mdi:view-dashboard-outline",
+   "category": 1,
+   "options": [
+    "Coming week",
+    "Today only"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "calendar_next_up_within",
+   "name": "Next up within",
+   "icon": "mdi:clock-time-four-outline",
+   "category": 1,
+   "options": [
+    "Today or 12 hours",
+    "1 hour",
+    "3 hours",
+    "6 hours",
+    "12 hours"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "calendar_weather",
+   "name": "Weather in the calendar",
+   "icon": "mdi:weather-partly-cloudy",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_microphone_off",
+   "name": "Show Microphone off",
+   "icon": "mdi:microphone-off",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "screen_night_alarm",
+   "name": "Night clock shows the next alarm",
+   "icon": "mdi:alarm",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "clock_hold_gesture",
+   "name": "Hold on the clock",
+   "icon": "mdi:gesture-tap-hold",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "bluetooth_pairing",
+   "name": "Bluetooth pairing",
+   "icon": "mdi:bluetooth-settings",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "bluetooth_phone_pairing",
+   "name": "Bluetooth phone",
+   "icon": "mdi:cellphone-sound",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "bluetooth_audio",
+   "name": "Bluetooth audio",
+   "icon": "mdi:headphones",
+   "value": "Not connected"
+  },
+  {
+   "kind": "button",
+   "object_id": "bluetooth_reconnect",
+   "name": "Bluetooth reconnect",
+   "icon": "mdi:bluetooth-connect",
+   "category": 1
+  },
+  {
+   "kind": "button",
+   "object_id": "bluetooth_disconnect",
+   "name": "Bluetooth disconnect",
+   "icon": "mdi:bluetooth-off",
+   "category": 1
+  },
+  {
+   "kind": "button",
+   "object_id": "bluetooth_forget",
+   "name": "Bluetooth forget",
+   "icon": "mdi:headphones-off",
+   "category": 1
+  },
+  {
+   "kind": "button",
+   "object_id": "bluetooth_reconnect_phone",
+   "name": "Bluetooth reconnect phone",
+   "icon": "mdi:cellphone-link",
+   "category": 1
+  },
+  {
+   "kind": "button",
+   "object_id": "bluetooth_forget_phones",
+   "name": "Bluetooth forget phones",
+   "icon": "mdi:cellphone-remove",
+   "category": 1
+  },
+  {
+   "kind": "switch",
+   "object_id": "bluetooth_sets_volume",
+   "name": "Bluetooth sets the volume",
+   "icon": "mdi:volume-source",
+   "category": 1,
+   "value": true
+  },
+  {
+   "kind": "switch",
+   "object_id": "bluetooth_secure_connections",
+   "name": "Bluetooth Secure Connections",
+   "icon": "mdi:shield-lock",
+   "category": 1,
+   "value": true
+  },
+  {
+   "kind": "binary_sensor",
+   "object_id": "baby_monitor_listening",
+   "name": "Baby monitor listening now",
+   "icon": "mdi:ear-hearing",
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "baby_monitor_light",
+   "name": "Baby monitor light",
+   "icon": "mdi:lightbulb-night-outline",
+   "category": 1,
+   "options": [
+    "Normal",
+    "Dimmest",
+    "Off"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "binary_sensor",
+   "object_id": "screen_touched",
+   "name": "Touched",
+   "icon": "mdi:gesture-tap",
+   "device_class": "occupancy",
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "tessera_screen",
+   "name": "Tessera screen",
+   "icon": "mdi:view-dashboard-variant",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "remote_api",
+   "name": "Remote API",
+   "icon": "mdi:api",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "update",
+   "object_id": "firmware",
+   "name": "Firmware",
+   "icon": "mdi:package-up",
+   "device_class": "firmware"
+  },
+  {
+   "kind": "select",
+   "object_id": "update_channel",
+   "name": "Update channel",
+   "icon": "mdi:source-branch",
+   "category": 2,
+   "options": [
+    "stable",
+    "dev"
+   ],
+   "value": "stable"
+  },
+  {
+   "kind": "button",
+   "object_id": "check_for_updates",
+   "name": "Check for updates",
+   "icon": "mdi:cloud-search",
+   "category": 2
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "update_status",
+   "name": "Update status",
+   "icon": "mdi:package-variant",
+   "category": 2,
+   "value": ""
+  },
+  {
+   "kind": "other",
+   "object_id": "update_outcome",
+   "name": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "update_automatically",
+   "name": "Install updates automatically",
+   "icon": "mdi:update",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "settings_sharing",
+   "name": "Settings sharing",
+   "icon": "mdi:sync",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "phone",
+   "name": "Phone",
+   "icon": "mdi:phone",
+   "value": "Not set up"
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "phone_peer",
+   "name": "Phone call",
+   "icon": "mdi:account-voice",
+   "value": ""
+  },
+  {
+   "kind": "button",
+   "object_id": "phone_answer",
+   "name": "Answer call",
+   "icon": "mdi:phone-in-talk"
+  },
+  {
+   "kind": "button",
+   "object_id": "phone_hangup",
+   "name": "Hang up",
+   "icon": "mdi:phone-hangup"
+  },
+  {
+   "kind": "switch",
+   "object_id": "intercom_drop_in",
+   "name": "Allow Drop In",
+   "icon": "mdi:phone-in-talk",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "intercom_do_not_disturb",
+   "name": "Intercom do not disturb",
+   "icon": "mdi:phone-cancel",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "phone_ring_sound",
+   "name": "Call ring",
+   "icon": "mdi:phone-ring",
+   "category": 1,
+   "options": [
+    "Old phone",
+    "Chime",
+    "Your own"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "intercom_auto_answer_delay",
+   "name": "Drop In ring delay",
+   "icon": "mdi:timer-outline",
+   "category": 1,
+   "options": [
+    "Disabled",
+    "2 seconds",
+    "3 seconds",
+    "5 seconds",
+    "10 seconds",
+    "15 seconds"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "wake_word_during_calls",
+   "name": "Wake word during calls",
+   "icon": "mdi:account-voice",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "assistant_replies_into_calls",
+   "name": "Assistant replies go into calls",
+   "icon": "mdi:account-voice",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "hear_call_under_assistant",
+   "name": "Hear the call under the assistant",
+   "icon": "mdi:phone-in-talk",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "phone_plain_sip",
+   "name": "Phone without encryption",
+   "icon": "mdi:lock-open-variant",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "call_contacts_by_voice",
+   "name": "Call contacts by voice",
+   "icon": "mdi:phone-outgoing",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "setup_page",
+   "name": "Setup page",
+   "icon": "mdi:tools",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "button",
+   "object_id": "setup_let_in",
+   "name": "Let in from Home Assistant",
+   "icon": "mdi:tools",
+   "category": 1
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "setup_asking",
+   "name": "Setup page asking",
+   "icon": "mdi:tools",
+   "category": 2,
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "setup_https",
+   "name": "Setup page HTTPS",
+   "icon": "mdi:lock",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "setup_https_state",
+   "name": "Setup page HTTPS state",
+   "icon": "mdi:lock-clock",
+   "category": 2,
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "airplay",
+   "name": "AirPlay",
+   "icon": "mdi:apple-airplay",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "airplay_sets_volume",
+   "name": "AirPlay sets the volume",
+   "icon": "mdi:volume-source",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "spotify_connect",
+   "name": "Spotify Connect",
+   "icon": "mdi:spotify",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "switch",
+   "object_id": "dlna",
+   "name": "DLNA",
+   "icon": "mdi:cast-audio",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "sensor",
+   "object_id": "cached_data",
+   "name": "Cached data",
+   "icon": "mdi:cached",
+   "category": 2,
+   "device_class": "data_size",
+   "unit": "kB",
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "free_space",
+   "name": "Free space",
+   "icon": "mdi:harddisk",
+   "category": 2,
+   "device_class": "data_size",
+   "unit": "kB",
+   "value": 0
+  },
+  {
+   "kind": "button",
+   "object_id": "purge_cache",
+   "name": "Purge cache",
+   "icon": "mdi:delete-sweep",
+   "category": 2
+  },
+  {
+   "kind": "button",
+   "object_id": "restart",
+   "name": "Restart",
+   "category": 1,
+   "device_class": "restart"
+  },
+  {
+   "kind": "sensor",
+   "object_id": "cpu_temperature",
+   "name": "CPU temperature",
+   "icon": "mdi:thermometer",
+   "category": 2,
+   "device_class": "temperature",
+   "unit": "°C",
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "cpu_cores",
+   "name": "CPU cores",
+   "icon": "mdi:cpu-64-bit",
+   "category": 2,
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "cpu_cores_online",
+   "name": "CPU cores online",
+   "icon": "mdi:cpu-64-bit",
+   "category": 2,
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "load_average",
+   "name": "Load average",
+   "icon": "mdi:gauge",
+   "category": 2,
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "memory_available",
+   "name": "Memory available",
+   "icon": "mdi:memory",
+   "category": 2,
+   "device_class": "data_size",
+   "unit": "kB",
+   "value": 0
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "last_boot",
+   "name": "Last boot",
+   "icon": "mdi:restart",
+   "category": 2,
+   "device_class": "timestamp",
+   "value": ""
+  },
+  {
+   "kind": "sensor",
+   "object_id": "room_level",
+   "name": "Room level",
+   "icon": "mdi:waveform",
+   "category": 2,
+   "device_id": 2,
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "room_floor",
+   "name": "Room floor",
+   "icon": "mdi:arrow-collapse-down",
+   "category": 2,
+   "device_id": 2,
+   "value": 0
+  },
+  {
+   "kind": "switch",
+   "object_id": "insecure_tls",
+   "name": "Skip certificate checks",
+   "icon": "mdi:lock-off-outline",
+   "category": 2,
+   "value": false
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "ip_address",
+   "name": "IP address",
+   "icon": "mdi:ip-network",
+   "category": 2,
+   "value": "172.17.0.3"
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "hardware_color",
+   "name": "Hardware color",
+   "icon": "mdi:palette",
+   "category": 2,
+   "value": "unknown"
+  },
+  {
+   "kind": "sensor",
+   "object_id": "wifi_signal",
+   "name": "Wifi signal",
+   "icon": "mdi:wifi",
+   "category": 2,
+   "device_class": "signal_strength",
+   "unit": "dBm",
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "wifi_received",
+   "name": "Wifi received",
+   "icon": "mdi:download-network",
+   "category": 2,
+   "unit": "kB/s",
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "wifi_sent",
+   "name": "Wifi sent",
+   "icon": "mdi:upload-network",
+   "category": 2,
+   "unit": "kB/s",
+   "value": 0
+  },
+  {
+   "kind": "button",
+   "object_id": "test_playback",
+   "name": "Test playback",
+   "icon": "mdi:waveform",
+   "category": 2
+  },
+  {
+   "kind": "number",
+   "object_id": "metrics_interval",
+   "name": "Metrics interval",
+   "icon": "mdi:timer-sync",
+   "category": 1,
+   "unit": "s",
+   "min": 10,
+   "max": 3600,
+   "step": 10,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "radio_temperature",
+   "name": "Radio temperature",
+   "icon": "mdi:thermometer",
+   "category": 2,
+   "device_class": "temperature",
+   "unit": "°C",
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "lux",
+   "name": "Lux",
+   "icon": "mdi:brightness-6",
+   "category": 2,
+   "device_class": "illuminance",
+   "unit": "lx",
+   "value": 0
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "house_word",
+   "name": "House word",
+   "icon": "mdi:home-lock",
+   "category": 2,
+   "value": ""
+  },
+  {
+   "kind": "sensor",
+   "object_id": "cpu_usage",
+   "name": "CPU usage",
+   "icon": "mdi:cpu-64-bit",
+   "category": 2,
+   "unit": "%",
+   "value": 0
+  },
+  {
+   "kind": "number",
+   "object_id": "min_cores",
+   "name": "Minimum CPU cores",
+   "icon": "mdi:cpu-64-bit",
+   "category": 1,
+   "min": 1,
+   "max": 12,
+   "step": 1,
+   "mode": 1,
+   "value": 0
+  },
+  {
+   "kind": "sensor",
+   "object_id": "ble_advertisements",
+   "name": "BLE advertisements",
+   "icon": "mdi:bluetooth-audio",
+   "category": 2,
+   "unit": "/s",
+   "value": 0
+  },
+  {
+   "kind": "switch",
+   "object_id": "wifi_quiet_hours",
+   "name": "Wi-Fi quiet hours",
+   "icon": "mdi:wifi-off",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "select",
+   "object_id": "wifi_quiet_hours_start",
+   "name": "Wi-Fi quiet hours start",
+   "icon": "mdi:wifi-cancel",
+   "category": 1,
+   "options": [
+    "00:00",
+    "00:15",
+    "00:30",
+    "00:45",
+    "01:00",
+    "01:15",
+    "01:30",
+    "01:45",
+    "02:00",
+    "02:15",
+    "02:30",
+    "02:45",
+    "03:00",
+    "03:15",
+    "03:30",
+    "03:45",
+    "04:00",
+    "04:15",
+    "04:30",
+    "04:45",
+    "05:00",
+    "05:15",
+    "05:30",
+    "05:45",
+    "06:00",
+    "06:15",
+    "06:30",
+    "06:45",
+    "07:00",
+    "07:15",
+    "07:30",
+    "07:45",
+    "08:00",
+    "08:15",
+    "08:30",
+    "08:45",
+    "09:00",
+    "09:15",
+    "09:30",
+    "09:45",
+    "10:00",
+    "10:15",
+    "10:30",
+    "10:45",
+    "11:00",
+    "11:15",
+    "11:30",
+    "11:45",
+    "12:00",
+    "12:15",
+    "12:30",
+    "12:45",
+    "13:00",
+    "13:15",
+    "13:30",
+    "13:45",
+    "14:00",
+    "14:15",
+    "14:30",
+    "14:45",
+    "15:00",
+    "15:15",
+    "15:30",
+    "15:45",
+    "16:00",
+    "16:15",
+    "16:30",
+    "16:45",
+    "17:00",
+    "17:15",
+    "17:30",
+    "17:45",
+    "18:00",
+    "18:15",
+    "18:30",
+    "18:45",
+    "19:00",
+    "19:15",
+    "19:30",
+    "19:45",
+    "20:00",
+    "20:15",
+    "20:30",
+    "20:45",
+    "21:00",
+    "21:15",
+    "21:30",
+    "21:45",
+    "22:00",
+    "22:15",
+    "22:30",
+    "22:45",
+    "23:00",
+    "23:15",
+    "23:30",
+    "23:45"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "select",
+   "object_id": "wifi_quiet_hours_end",
+   "name": "Wi-Fi quiet hours end",
+   "icon": "mdi:wifi-check",
+   "category": 1,
+   "options": [
+    "00:00",
+    "00:15",
+    "00:30",
+    "00:45",
+    "01:00",
+    "01:15",
+    "01:30",
+    "01:45",
+    "02:00",
+    "02:15",
+    "02:30",
+    "02:45",
+    "03:00",
+    "03:15",
+    "03:30",
+    "03:45",
+    "04:00",
+    "04:15",
+    "04:30",
+    "04:45",
+    "05:00",
+    "05:15",
+    "05:30",
+    "05:45",
+    "06:00",
+    "06:15",
+    "06:30",
+    "06:45",
+    "07:00",
+    "07:15",
+    "07:30",
+    "07:45",
+    "08:00",
+    "08:15",
+    "08:30",
+    "08:45",
+    "09:00",
+    "09:15",
+    "09:30",
+    "09:45",
+    "10:00",
+    "10:15",
+    "10:30",
+    "10:45",
+    "11:00",
+    "11:15",
+    "11:30",
+    "11:45",
+    "12:00",
+    "12:15",
+    "12:30",
+    "12:45",
+    "13:00",
+    "13:15",
+    "13:30",
+    "13:45",
+    "14:00",
+    "14:15",
+    "14:30",
+    "14:45",
+    "15:00",
+    "15:15",
+    "15:30",
+    "15:45",
+    "16:00",
+    "16:15",
+    "16:30",
+    "16:45",
+    "17:00",
+    "17:15",
+    "17:30",
+    "17:45",
+    "18:00",
+    "18:15",
+    "18:30",
+    "18:45",
+    "19:00",
+    "19:15",
+    "19:30",
+    "19:45",
+    "20:00",
+    "20:15",
+    "20:30",
+    "20:45",
+    "21:00",
+    "21:15",
+    "21:30",
+    "21:45",
+    "22:00",
+    "22:15",
+    "22:30",
+    "22:45",
+    "23:00",
+    "23:15",
+    "23:30",
+    "23:45"
+   ],
+   "value": ""
+  },
+  {
+   "kind": "switch",
+   "object_id": "wifi_prefer_5ghz",
+   "name": "Prefer 5 GHz",
+   "icon": "mdi:wifi-strength-4",
+   "category": 1,
+   "value": false
+  },
+  {
+   "kind": "binary_sensor",
+   "object_id": "addon_listening",
+   "name": "Add-on listening",
+   "icon": "mdi:microphone",
+   "category": 2,
+   "value": false
+  },
+  {
+   "kind": "text_sensor",
+   "object_id": "addon_listening_names",
+   "name": "Add-on listening names",
+   "icon": "mdi:microphone",
+   "category": 2,
+   "value": ""
+  }
+ ],
+ "manufacturer": "TECHO5",
+ "model": "Echo Show 5 2nd gen (cronos)",
+ "platform": "echolocal",
+ "version": "v0.0.0-dev"
+}

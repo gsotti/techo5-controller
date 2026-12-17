@@ -1,0 +1,1083 @@
+import { h, render } from 'preact';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'preact/hooks';
+import htm from 'htm';
+import { api, upload, initMock, connectEvents, setUnauthorizedHandler } from './api.js';
+
+const html = htm.bind(h);
+
+/* ---------------------------------------------------------------- state */
+// Settings depth: 1 simple, 2 intermediate, 3 expert (levels.py). Kept per browser.
+const LEVELS = [[1, 'Simple'], [2, 'Intermediate'], [3, 'Expert']];
+const savedLevel = (() => { try { return Number(localStorage.getItem('techo5ctl-level')) || 1; } catch { return 1; } })();
+const state = { level: savedLevel, ready: false, setup: false, user: null, devices: [], groups: [], live: false, toasts: [], modal: null, toc: [] };
+const subs = new Set();
+function patch(p) { Object.assign(state, p); subs.forEach((f) => f()); }
+function useApp() {
+  const [, bump] = useState(0);
+  useEffect(() => { const f = () => bump((n) => n + 1); subs.add(f); return () => subs.delete(f); }, []);
+  return state;
+}
+
+const busFns = new Set();
+const bus = { emit: (e) => busFns.forEach((f) => f(e)) };
+function useBus(fn, types) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    const f = (e) => { if (!types || types.includes(e.type)) ref.current(e); };
+    busFns.add(f);
+    return () => busFns.delete(f);
+  }, []);
+}
+
+let toastId = 0;
+function toast(msg, kind = 'info') {
+  const id = ++toastId;
+  patch({ toasts: [...state.toasts, { id, msg, kind }] });
+  setTimeout(() => patch({ toasts: state.toasts.filter((t) => t.id !== id) }), kind === 'error' ? 6000 : 3500);
+}
+const fail = (e) => toast(e && e.message ? e.message : String(e), 'error');
+
+// ask({title, message, fields, ok, danger}) -> Promise<values | null>
+function ask(spec) { return new Promise((resolve) => patch({ modal: { ...spec, resolve } })); }
+const confirmDlg = (title, message, ok = 'Confirm', danger = true) => ask({ title, message, ok, danger }).then((v) => v !== null);
+
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+async function loadDevices() { try { patch({ devices: await api('GET', 'api/devices') }); } catch (e) { if (e.status !== 401) fail(e); } }
+async function loadGroups() { try { patch({ groups: await api('GET', 'api/groups') }); } catch (e) { if (e.status !== 401) fail(e); } }
+const loadDevicesSoon = debounce(loadDevices, 250);
+const loadGroupsSoon = debounce(loadGroups, 250);
+
+function onEvent(e) {
+  if (e.type === 'device' || e.type === 'drift' || e.type === 'reconcile') loadDevicesSoon();
+  if (e.type === 'device') loadGroupsSoon();
+  bus.emit(e);
+}
+
+let stopEvents = null;
+async function startSession(user) {
+  patch({ user, ready: true });
+  await Promise.all([loadDevices(), loadGroups()]);
+  if (stopEvents) stopEvents();
+  stopEvents = connectEvents(onEvent, (live) => patch({ live }));
+}
+setUnauthorizedHandler(() => {
+  if (stopEvents) { stopEvents(); stopEvents = null; }
+  patch({ user: null, ready: true, live: false });
+});
+
+/* --------------------------------------------------------------- routing */
+function useRoute() {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => { const f = () => setHash(location.hash); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  return { name: parts[0] || 'devices', id: parts[1], parts };
+}
+const href = (...p) => '#/' + p.map((x) => encodeURIComponent(x)).join('/');
+
+/* ---------------------------------------------------------------- helpers */
+const cls = (...a) => a.filter(Boolean).join(' ');
+const isSet = (v) => v !== null && v !== undefined;
+const rowSet = (r) => (r.is_set !== undefined ? !!r.is_set : rowSet(r));
+const importEntries = (r) => (Array.isArray(r) ? r : (r && r.entries) || []);
+const fmtVal = (meta, v) => {
+  if (!isSet(v)) return '–';
+  if (meta && meta.kind === 'switch') return v ? 'on' : 'off';
+  return String(v) + (meta && meta.unit && meta.kind === 'number' ? ' ' + meta.unit : '');
+};
+const optVal = (o) => (o !== null && typeof o === 'object' ? o.value : o);
+const optLabel = (o) => (o !== null && typeof o === 'object' ? (o.label ?? o.value) : o);
+const groupById = (id) => state.groups.find((g) => String(g.id) === String(id));
+const deviceById = (id) => state.devices.find((d) => String(d.id) === String(id));
+function groupPath(id) {
+  const out = [];
+  for (let g = groupById(id), n = 0; g && n < 20; g = groupById(g.parent_id), n++) out.unshift(g);
+  return out;
+}
+function groupDescendantIds(id) {
+  const out = [String(id)];
+  state.groups.filter((g) => String(g.parent_id) === String(id)).forEach((g) => out.push(...groupDescendantIds(g.id)));
+  return out;
+}
+function devicesInScope(type, id) {
+  const live = state.devices.filter((d) => !d.pending);
+  if (type === 'fleet') return live;
+  if (type === 'model') return live.filter((d) => d.model === id);
+  if (type === 'group') { const ids = groupDescendantIds(id); return live.filter((d) => ids.includes(String(d.group_id))); }
+  return live.filter((d) => String(d.id) === String(id));
+}
+function sourceInfo(src) {
+  if (!src) return { kind: 'none', label: 'Unmanaged' };
+  if (src === 'fleet') return { kind: 'fleet', label: 'Fleet' };
+  if (src === 'device') return { kind: 'device', label: 'Device' };
+  const [t, ...rest] = src.split(':');
+  const id = rest.join(':');
+  if (t === 'model') return { kind: 'model', label: `Model: ${id}` };
+  if (t === 'group') { const g = groupById(id); return { kind: 'group', label: `Group: ${g ? g.name : id}` }; }
+  return { kind: 'none', label: src };
+}
+function sourceScope(src) {
+  if (!src) return null;
+  if (src === 'fleet') return ['fleet', 'fleet'];
+  const [t, ...rest] = src.split(':');
+  return [t, rest.join(':')];
+}
+const ago = (iso) => {
+  if (!iso) return '';
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 90) return 'just now';
+  if (s < 5400) return Math.round(s / 60) + ' min ago';
+  if (s < 129600) return Math.round(s / 3600) + ' h ago';
+  return Math.round(s / 86400) + ' d ago';
+};
+const DESTRUCTIVE = /restart|reboot|reset|factory|forget|wipe|erase|delete/i;
+
+/* ------------------------------------------------------------------ icons */
+const Lock = () => html`<svg class="ico" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M8 1a3.5 3.5 0 0 0-3.5 3.5V6H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-.5V4.5A3.5 3.5 0 0 0 8 1zm-2 3.5a2 2 0 1 1 4 0V6H6z"/></svg>`;
+const Dot = ({ on, title }) => html`<span class=${cls('dot', on ? 'on' : 'off')} title=${title || (on ? 'online' : 'offline')}></span>`;
+
+/* ------------------------------------------------------------------ modal */
+function Modal() {
+  const { modal } = useApp();
+  const [vals, setVals] = useState({});
+  const first = useRef(null);
+  useEffect(() => {
+    if (modal) {
+      setVals(Object.fromEntries((modal.fields || []).map((f) => [f.name, f.value ?? ''])));
+      setTimeout(() => first.current && first.current.focus(), 0);
+    }
+  }, [modal]);
+  if (!modal) return null;
+  const close = (v) => { const r = modal.resolve; patch({ modal: null }); r(v); };
+  const submit = (e) => { e.preventDefault(); close(vals); };
+  return html`<div class="overlay" onMouseDown=${(e) => e.target === e.currentTarget && close(null)} onKeyDown=${(e) => e.key === 'Escape' && close(null)}>
+    <form class="dialog" onSubmit=${submit} role="dialog" aria-modal="true">
+      <h3>${modal.title}</h3>
+      ${modal.message && html`<p>${modal.message}</p>`}
+      ${(modal.fields || []).map((f, i) => html`<label class="field"><span>${f.label}</span>
+        ${f.type === 'select'
+          ? html`<select ref=${i === 0 ? first : null} value=${vals[f.name] ?? ''} onChange=${(e) => setVals({ ...vals, [f.name]: e.target.value })}>
+              ${f.options.map((o) => html`<option value=${optVal(o)}>${optLabel(o)}</option>`)}</select>`
+          : html`<input ref=${i === 0 ? first : null} type=${f.type || 'text'} value=${vals[f.name] ?? ''} placeholder=${f.placeholder || ''} autocomplete="off"
+              onInput=${(e) => setVals({ ...vals, [f.name]: e.target.value })} />`}</label>`)}
+      <div class="dialog-actions">
+        <button type="button" class="btn" onClick=${() => close(null)}>Cancel</button>
+        <button type="submit" class=${cls('btn', modal.danger ? 'danger' : 'primary')} ref=${(modal.fields || []).length ? null : first}>${modal.ok || 'OK'}</button>
+      </div>
+    </form></div>`;
+}
+const Toasts = () => { const { toasts } = useApp(); return html`<div class="toasts" aria-live="polite">${toasts.map((t) => html`<div class=${cls('banner', t.kind === 'error' && 'bad')} key=${t.id}>${t.msg}</div>`)}</div>`; };
+
+/* ------------------------------------------------------------------ login */
+function Login() {
+  const [f, setF] = useState({ username: '', password: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try { const r = await api('POST', 'api/auth/login', { username: f.username.trim() || 'admin', password: f.password }); await startSession((r && r.username) || 'admin'); }
+    catch (ex) { setErr(ex.status === 401 ? 'Wrong username or password.' : ex.message); }
+    setBusy(false);
+  };
+  return html`<main class="login"><form onSubmit=${submit}>
+    <h1>TECHO5 fleet</h1><p class="sub">Sign in</p>
+    <label for="un">Username</label><input id="un" autofocus value=${f.username} placeholder="admin" onInput=${(e) => setF({ ...f, username: e.target.value })} autocomplete="username" autocapitalize="none" />
+    <label for="pw">Password</label><input id="pw" type="password" value=${f.password} onInput=${(e) => setF({ ...f, password: e.target.value })} autocomplete="current-password" />
+    ${err && html`<p class="bad">${err}</p>`}
+    <button type="submit" disabled=${busy || !f.password}>Sign in</button>
+  </form></main>`;
+}
+
+// First start without ADMIN_PASSWORD: no user exists yet, so the dashboard asks for one.
+function Setup() {
+  const [f, setF] = useState({ username: 'admin', password: '', again: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const short = f.password.length > 0 && f.password.length < 8;
+  const differ = f.again.length > 0 && f.again !== f.password;
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try { const r = await api('POST', 'api/setup', { username: f.username.trim(), password: f.password }); patch({ setup: false }); await startSession(r.username); toast(`Welcome, ${r.username}`); }
+    catch (ex) { if (ex.status === 409) { patch({ setup: false }); } else setErr(ex.message); }
+    setBusy(false);
+  };
+  return html`<main class="login"><form onSubmit=${submit}>
+    <h1>TECHO5 fleet</h1><p class="sub">First start: create the admin account</p>
+    <p class="note">No user exists yet. Choose the username and password you will sign in with. You can add more users later under Settings.</p>
+    <label for="su">Username</label><input id="su" value=${f.username} onInput=${(e) => setF({ ...f, username: e.target.value })} autocomplete="username" autocapitalize="none" required />
+    <label for="sp">Password, at least 8 characters</label><input id="sp" type="password" autofocus value=${f.password} onInput=${(e) => setF({ ...f, password: e.target.value })} autocomplete="new-password" />
+    <label for="sa">Password again</label><input id="sa" type="password" value=${f.again} onInput=${(e) => setF({ ...f, again: e.target.value })} autocomplete="new-password" />
+    ${(err || short || differ) && html`<p class="bad">${err || (short ? 'At least 8 characters.' : 'The passwords differ.')}</p>`}
+    <button type="submit" disabled=${busy || f.password.length < 8 || f.again !== f.password || !f.username.trim()}>Create account and sign in</button>
+  </form></main>`;
+}
+
+/* -------------------------------------------------------------------- nav */
+// The rail, as on a device's own setup page: each tab with a line under it, and under the tab being
+// shown what is in it (its devices, groups or models) and the sections of the page open now (state.toc).
+const Fragment = ({ children }) => children;
+const secId = (n) => 'sec-' + n.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+function Toc() {
+  const { toc } = useApp();
+  if (!toc.length) return null;
+  return html`<ul class="toc sec">${toc.map((n) => html`<li key=${n}><a href=${'#' + secId(n)}
+    onClick=${(e) => { e.preventDefault(); bus.emit({ type: 'toc', name: n }); }}>${n}</a></li>`)}</ul>`;
+}
+
+function GroupToc({ parent, route }) {
+  const kids = state.groups.filter((g) => (g.parent_id ?? null) === parent);
+  if (!kids.length) return null;
+  return html`<ul class="toc">${kids.map((g) => { const on = route.name === 'group' && String(route.id) === String(g.id); return html`<li key=${g.id}>
+    <a class=${cls(on && 'on')} href=${href('group', g.id)}>${g.name}</a>${on && html`<${Toc} />`}
+    <${GroupToc} parent=${g.id} route=${route} /></li>`; })}</ul>`;
+}
+
+const TABS = [
+  ['devices', 'device', 'Devices', 'Adopt, status and drift'],
+  ['fleet', null, 'Fleet', 'Defaults for every device'],
+  ['groups', 'group', 'Groups', 'Rooms and nested groups'],
+  ['firmware', null, 'Firmware', 'Builds offered to devices'],
+  ['audit', null, 'Audit', 'Every write, newest first'],
+  ['settings', null, 'Settings', 'Drift policy, Home Assistant'],
+  ['models', 'model', 'Models', 'Per-model defaults'],
+];
+
+function Nav({ route }) {
+  const { devices } = useApp();
+  const models = [...new Set(devices.filter((d) => !d.pending && d.model).map((d) => d.model))].sort();
+  const drift = devices.reduce((n, d) => n + (d.drift_count || 0), 0);
+  const pending = devices.filter((d) => d.pending).length;
+  const kids = (name) => {
+    if (name === 'devices') return html`<ul class="toc">${devices.map((d) => { const on = route.name === 'device' && String(route.id) === String(d.id); return html`<li key=${d.id}>
+      <a class=${cls(on && 'on')} href=${href('device', d.id)}><${Dot} on=${d.online} />${d.name}</a>${on && html`<${Toc} />`}</li>`; })}</ul>`;
+    if (name === 'groups') return html`<${GroupToc} parent=${null} route=${route} />`;
+    if (name === 'models') return models.length ? html`<ul class="toc">${models.map((m) => { const on = route.name === 'model' && route.id === m; return html`<li key=${m}>
+      <a class=${cls(on && 'on')} href=${href('model', m)}>${m}</a>${on && html`<${Toc} />`}</li>`; })}</ul>` : null;
+    if (name === 'fleet') return html`<${Toc} />`;
+    return null;
+  };
+  return html`<nav class="rail">${TABS.map(([name, child, title, blurb]) => {
+    const on = route.name === name || route.name === child;
+    const pills = name === 'devices' && (pending || drift) ? html`<span class="pills">${pending ? html`<span class="pill warn">${pending} new</span>` : ''}${drift ? html`<span class="pill drift">${drift} drift</span>` : ''}</span>` : '';
+    return html`<${Fragment} key=${name}><a class=${cls(on && 'on')} aria-current=${on && !route.id ? 'page' : undefined} href=${href(name)}>${pills}${title}<small>${blurb}</small></a>${on && kids(name)}</${Fragment}>`;
+  })}</nav>`;
+}
+
+function Top() {
+  const { devices, live, user } = useApp();
+  const n = devices.filter((d) => !d.pending).length;
+  const online = devices.filter((d) => !d.pending && d.online).length;
+  const signOut = async () => { try { await api('POST', 'api/auth/logout'); } catch { /* already out */ } if (stopEvents) { stopEvents(); stopEvents = null; } patch({ user: null }); };
+  return html`<div class="top"><div><h1>TECHO5 fleet</h1>
+      <p class="sub">${n} device${n === 1 ? '' : 's'}, ${online} online</p></div>
+    <div class="who"><span title=${live ? 'live updates connected' : 'reconnecting'}><${Dot} on=${live} />${live ? 'Live' : 'Offline'}</span>
+      ${user && user !== true && html`<a class="muted" href="#/settings" title="Account and users">${user}</a>`}
+      <button type="button" class="quiet" onClick=${signOut} title=${user && user !== true ? 'Signed in as ' + user : ''}>Sign out</button></div></div>`;
+}
+
+/* ---------------------------------------------------------- setting controls */
+// As on the device's own page: the label above a full-width field, a switch is a checkbox line.
+let ctlSeq = 0;
+function NumberControl({ meta, value, onChange, disabled, id }) {
+  const { min = 0, max = 100, step = 1 } = meta;
+  const [draft, setDraft] = useState(null);
+  const shown = draft ?? (isSet(value) ? value : '');
+  const decimals = (String(step).split('.')[1] || '').length;
+  const norm = (n) => {
+    if (Number.isNaN(n)) return null;
+    n = Math.min(max, Math.max(min, Math.round((n - min) / step) * step + min));
+    return Number(n.toFixed(decimals));
+  };
+  const commit = (n) => { n = norm(Number(n)); setDraft(null); if (n !== null && n !== value) onChange(n); };
+  return html`<input id=${id} type="number" min=${min} max=${max} step=${step} value=${shown} disabled=${disabled}
+    onInput=${(e) => setDraft(e.target.value)}
+    onBlur=${(e) => { if (draft !== null && e.target.value !== '') commit(e.target.value); else setDraft(null); }}
+    onKeyDown=${(e) => e.key === 'Enter' && e.target.blur()} />`;
+}
+
+function TextControl({ meta, value, onChange, disabled, id }) {
+  const [draft, setDraft] = useState(null);
+  const shown = draft ?? (isSet(value) ? value : '');
+  const commit = () => { if (draft !== null && draft !== value) onChange(draft); setDraft(null); };
+  return html`<input id=${id} type="text" maxlength=${meta.max_length || undefined} value=${shown} disabled=${disabled} autocomplete="off"
+    onInput=${(e) => setDraft(e.target.value)} onBlur=${commit} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { setDraft(null); e.target.blur(); } }} />`;
+}
+
+function SelectControl({ meta, value, onChange, disabled, id }) {
+  const opts = (meta.options || []).map((o) => [optVal(o), optLabel(o)]);
+  if (isSet(value) && !opts.some(([v]) => v === value)) opts.unshift([value, `${value} (not offered)`]);
+  return html`<select id=${id} value=${isSet(value) ? value : ''} disabled=${disabled} onChange=${(e) => onChange(e.target.value)}>
+    ${!isSet(value) && html`<option value="" disabled>–</option>`}
+    ${opts.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>`;
+}
+
+// The label of a number says its range, as the device's own page does ("Volume, 0 to 30").
+function labelText(meta, key) {
+  const n = meta.name || key;
+  if (meta.kind !== 'number') return n;
+  const has = (x) => x !== undefined && x !== null;
+  return `${n}${has(meta.min) && has(meta.max) ? `, ${meta.min} to ${meta.max}` : ''}${meta.unit ? ` ${meta.unit}` : ''}`;
+}
+
+function belowLabel(b) {
+  if (b.device_id !== undefined) { const d = deviceById(b.device_id); return ['Device', d ? d.name : b.device_id, href('device', b.device_id)]; }
+  if (b.group_id !== undefined) { const g = groupById(b.group_id); return ['Group', g ? g.name : b.group_id, href('group', b.group_id)]; }
+  if (b.model !== undefined) return ['Model', b.model, href('model', b.model)];
+  return ['', JSON.stringify(b), null];
+}
+function BelowNote({ items, meta }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const f = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    addEventListener('mousedown', f);
+    return () => removeEventListener('mousedown', f);
+  }, [open]);
+  return html`<span class="below" ref=${ref}>
+    <button type="button" class="link" onClick=${() => setOpen(!open)}>overridden on ${items.length} below</button>
+    ${open && html`<div class="popover"><ul>${items.map((b) => { const [k, n, l] = belowLabel(b); return html`<li><span class="k">${k}</span> ${l ? html`<a href=${l}>${n}</a>` : n}<span class="v">${fmtVal(meta, b.value)}</span></li>`; })}</ul></div>`}
+  </span>`;
+}
+
+/* ------------------------------------------------------------ setting row */
+// Whether the devices have a managed value: on a device page what it reports, on the other pages how many
+// of the devices this value reaches report it (row.applied, from the server).
+const sameVal = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-4 * Math.max(1, Math.abs(a)) : a === b);
+
+function Applied({ row, meta, isDevice, shown, managed }) {
+  const { devices } = useApp();
+  const name = (i) => (devices.find((d) => d.id === i) || {}).name || i;
+  if (isDevice) {
+    if (!managed || row.drift) return null;
+    const dev = devices.find((d) => d.id === row.device_id) || {};
+    if (dev.online === false) return html`<span class="applied off">device offline</span>`;
+    if (row.reported === null || row.reported === undefined) return html`<span class="applied wait">device has not reported it yet</span>`;
+    return sameVal(row.reported, shown) ? html`<span class="applied ok">✓ device has it</span>`
+      : html`<span class="applied wait">applying… device has ${fmtVal(meta, row.reported)}</span>`;
+  }
+  const a = row.applied;
+  if (!a || !a.total) return a && row.is_set ? html`<span class="applied off">reaches no device</span>` : null;
+  const parts = [];
+  if (a.waiting.length) parts.push(html`<span class="wait" title=${a.waiting.map(name).join(', ')}>${a.waiting.length} not yet</span>`);
+  if (a.offline.length) parts.push(html`<span class="off" title=${a.offline.map(name).join(', ')}>${a.offline.length} offline</span>`);
+  return html`<span class=${cls('applied', a.ok.length === a.total ? 'ok' : 'part')} title=${a.ok.length ? 'Has it: ' + a.ok.map(name).join(', ') : ''}>
+    ${a.ok.length === a.total ? '✓ ' : ''}on ${a.ok.length} of ${a.total} device${a.total === 1 ? '' : 's'}${parts.length ? html` · ${parts.map((p, i) => html`${i ? ', ' : ''}${p}`)}` : ''}</span>`;
+}
+
+function SettingRow({ row, scope, onSet, onReset, onResolve, knownModels, busy }) {
+  const { meta, key } = row;
+  const [id] = useState(() => 'f' + (++ctlSeq));
+  const isDevice = scope.type === 'device';
+  const prot = !!(meta.protected || row.protected);
+  const locked = prot && !isDevice;
+  const own = rowSet(row);
+  const inh = isSet(row.inherited_value);
+  const shown = own ? row.value : inh ? row.inherited_value : isDevice ? (row.reported ?? row.effective) : null;
+  let src;
+  if (own) src = { kind: 'this', label: isDevice ? 'Set on this device' : 'Set here' };
+  else if (inh) src = sourceInfo(row.inherited_from);
+  else if (isDevice) src = { kind: 'none', label: "Device's own value" };
+  else src = { kind: 'none', label: 'Unmanaged' };
+  const missing = !isDevice && row.models ? knownModels.filter((m) => !row.models.includes(m)) : [];
+  const keyTag = html`<code class="key">${key}</code>${meta.level === 3 ? html`<span class="lvltag" title="Expert setting">expert</span>` : ''}${prot && html`<span class="lockmark" title="Protected: only set on a device"><${Lock} /></span>`}`;
+  const p = { meta, value: shown, disabled: busy, onChange: (v) => onSet(key, v), id };
+  let control;
+  if (locked) control = html`<label>${meta.name || key}${keyTag}</label><p class="lockedval"><${Lock} /> ${fmtVal(meta, shown)} · set on each device</p>`;
+  else if (meta.kind === 'switch') control = html`<p class="chk"><label><input type="checkbox" checked=${!!shown} disabled=${busy} onChange=${(e) => onSet(key, e.target.checked)} /> ${meta.name || key}${keyTag}</label></p>`;
+  else {
+    const C = meta.kind === 'number' ? NumberControl : meta.kind === 'select' ? SelectControl : TextControl;
+    control = html`<label for=${id}>${labelText(meta, key)}${keyTag}</label><${C} ...${p} />`;
+  }
+  return html`<div class=${cls('set', !own && 'inherited', row.drift && 'drifted')} data-key=${key}>
+    ${control}
+    <p class="from"><span class=${cls('badge', src.kind)}>${src.label}</span>
+      <${Applied} row=${{ ...row, device_id: isDevice ? scope.id : undefined }} meta=${meta} isDevice=${isDevice} shown=${shown} managed=${own || inh} />
+      ${own && !locked && html`<button type="button" class="link" onClick=${() => onReset(key)}>Reset to inherit</button>`}
+      ${(row.overridden_below || []).length ? html`<${BelowNote} items=${row.overridden_below} meta=${meta} />` : ''}
+      ${missing.length ? html`<span class="notOn">not on ${missing.join(', ')}</span>` : ''}</p>
+    ${isDevice && row.drift ? html`<div class="banner drift">
+      Changed on the device: it reports <b>${fmtVal(meta, row.reported)}</b>, the fleet says <b>${fmtVal(meta, row.effective)}</b>.
+      <button type="button" class="btn sm" onClick=${() => onResolve(row, 'reapply')}>Re-apply</button>
+      <button type="button" class="btn sm" onClick=${() => onResolve(row, 'keep')}>Keep as device override</button></div>` : ''}
+  </div>`;
+}
+
+// A card, as the device page's <details class="card">: shut, its title and a line about it.
+function Card({ name, title, sum, open, onToggle, children }) {
+  return html`<details class="card" id=${secId(name)} open=${open} onToggle=${(e) => onToggle && onToggle(e.currentTarget.open)}>
+    <summary><span class="ttl">${title}</span>${sum !== undefined && html`<span class="sum">${sum}</span>`}</summary>
+    <div class="in">${children}</div></details>`;
+}
+
+/* --------------------------------------------------------- scope settings */
+// Which cards a browser left open, per scope page, as the device page keeps them per tab (cardScript).
+const openKey = (type, id) => `techo5ctl-open-${type}:${id}`;
+const getOpen = (k) => { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+const putOpen = (k, a) => { try { a.length ? localStorage.setItem(k, JSON.stringify(a)) : localStorage.removeItem(k); } catch { /* no storage */ } };
+
+function ScopeSettings({ type, id, title, sub, head, before }) {
+  const app = useApp();
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState(null);
+  const [q, setQ] = useState('');
+  const [onlyHere, setOnlyHere] = useState(false);
+  const store = openKey(type, id);
+  const [opened, setOpened] = useState(() => new Set(getOpen(store)));
+  const [busyKey, setBusyKey] = useState(null);
+  const base = `api/scopes/${type}/${encodeURIComponent(id)}/settings`;
+  const setOpen = (s) => { setOpened(s); putOpen(store, [...s]); };
+
+  const load = useCallback(async () => {
+    try {
+      const [scoped, catalog, dev] = await Promise.all([
+        api('GET', base), api('GET', 'api/catalog'),
+        type === 'device' ? api('GET', `api/devices/${encodeURIComponent(id)}/settings`) : Promise.resolve(null),
+      ]);
+      const cat = Object.fromEntries(catalog.map((c) => [c.key, c]));
+      const sc = Object.fromEntries(scoped.map((r) => [r.key, r]));
+      let list;
+      if (dev) {
+        list = dev.map((d) => ({ value: null, is_set: false, inherited_value: null, inherited_from: null, overridden_below: [], ...(sc[d.key] || {}), ...d, meta: d.meta || (sc[d.key] || {}).meta }));
+      } else list = scoped;
+      list = list.map((r) => ({ ...r, meta: r.meta || (cat[r.key] || {}).meta || { kind: 'text', name: r.key }, section: r.meta.section || (cat[r.key] || {}).section || 'Other', models: r.models || (cat[r.key] || {}).models }));
+      setRows(list); setErr(null);
+    } catch (e) { if (e.status !== 401) setErr(e.message); }
+  }, [base]);
+  const loadSoon = useMemo(() => debounce(load, 300), [load]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => () => patch({ toc: [] }), []);
+  useBus((e) => { if (type !== 'device' || String(e.device_id) === String(id) || !e.device_id) loadSoon(); }, ['state', 'drift', 'device', 'reconcile']);
+  useBus((e) => {
+    setOpened((s) => { const n = new Set(s); n.add(e.name); putOpen(store, [...n]); return n; });
+    setTimeout(() => { const el = document.getElementById(secId(e.name)); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 0);
+  }, ['toc']);
+
+  const patchRow = (key, p) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
+  const onSet = async (key, value) => {
+    const prev = rows.find((r) => r.key === key);
+    patchRow(key, { value, is_set: true }); setBusyKey(key);
+    try {
+      const r = await api('PUT', `${base}/${encodeURIComponent(key)}`, { value });
+      const sk = r && r.skipped_models;
+      if (sk && (Array.isArray(sk) ? sk.length : Object.keys(sk).length)) toast(`${key}: skipped on ${Array.isArray(sk) ? sk.join(', ') : Object.keys(sk).join(', ')} (value not valid there)`, 'error');
+      loadSoon();
+    } catch (e) { fail(e); patchRow(key, { value: prev.value, is_set: prev.is_set }); }
+    setBusyKey(null);
+  };
+  const onReset = async (key) => {
+    setBusyKey(key);
+    try { await api('DELETE', `${base}/${encodeURIComponent(key)}`); await load(); } catch (e) { fail(e); }
+    setBusyKey(null);
+  };
+  const onResolve = async (row, how) => {
+    try {
+      if (how === 'keep') {
+        await api('PUT', `api/scopes/device/${encodeURIComponent(id)}/settings/${encodeURIComponent(row.key)}`, { value: row.reported });
+        toast(`${row.key}: kept as device override`);
+      } else {
+        // No dedicated endpoint: re-writing the winning scope's value makes the backend reconcile.
+        const sc = sourceScope(row.source) || ['device', id];
+        await api('PUT', `api/scopes/${sc[0]}/${encodeURIComponent(sc[1])}/settings/${encodeURIComponent(row.key)}`, { value: row.effective });
+        toast(`${row.key}: re-applied`);
+      }
+      loadSoon();
+    } catch (e) { fail(e); }
+  };
+
+  if (err) return html`<p class="err">Could not load settings: ${err} <button class="link" onClick=${load}>retry</button></p>`;
+  if (!rows) return html`<p class="muted">Loading settings…</p>`;
+
+  const knownModels = [...new Set(app.devices.filter((d) => !d.pending && d.model).map((d) => d.model))].sort();
+  const needle = q.trim().toLowerCase();
+  const level = app.level;
+  const lvl = (r) => r.meta.level || 2;
+  // A level shows its settings and those below it; a setting set here or drifting shows at every level,
+  // so nothing managed is out of sight. Finding looks through every level.
+  const inLevel = (r) => lvl(r) <= level || rowSet(r) || r.drift;
+  const visible = rows.filter((r) => (needle ? r.key.toLowerCase().includes(needle) || (r.meta.name || '').toLowerCase().includes(needle) : inLevel(r))
+    && (!onlyHere || rowSet(r) || r.drift));
+  const hiddenByLevel = needle ? 0 : rows.filter((r) => !inLevel(r)).length;
+  const sections = {};
+  visible.forEach((r) => { (sections[r.section] = sections[r.section] || []).push(r); });
+  // Most important first: simple before intermediate before expert, then by importance (levels.py).
+  Object.values(sections).forEach((l) => l.sort((x, y) => lvl(x) - lvl(y) || (x.meta.rank ?? 999) - (y.meta.rank ?? 999) || x.key.localeCompare(y.key)));
+  const secRank = {};
+  rows.forEach((r) => { secRank[r.section] = r.meta.section_rank ?? 99; });
+  const order = (a, b) => (secRank[a] ?? 99) - (secRank[b] ?? 99) || a.localeCompare(b);
+  const names = Object.keys(sections).sort(order);
+  const allNames = names;
+  if (allNames.join('|') !== state.toc.join('|')) setTimeout(() => patch({ toc: allNames }), 0);
+  const setCount = rows.filter(rowSet).length;
+  const shownVal = (r) => (rowSet(r) ? r.value : isSet(r.inherited_value) ? r.inherited_value : type === 'device' ? (r.reported ?? r.effective) : null);
+
+  return html`<div class="tabhead"><form class="find" role="search" onSubmit=${(e) => e.preventDefault()}>
+      <label class="vh" for="find">Find a setting</label>
+      <input id="find" type="search" value=${q} placeholder=${`Find a setting (${rows.length})`} autocomplete="off" onInput=${(e) => setQ(e.target.value)} />
+      ${q && html`<button type="button" class="quiet" onClick=${() => setQ('')}>Clear</button>`}${head}</form>
+      <h2>${title}</h2></div>${sub && html`<p class="lead">${sub}</p>`}
+    <p class="cardbar"><button class="link" onClick=${() => setOpen(new Set(allNames))}>Open all</button><button class="link" onClick=${() => setOpen(new Set())}>Close all</button>
+      <span class="levels" role="radiogroup" aria-label="Settings level">${LEVELS.map(([n, label]) => html`<button type="button" role="radio" aria-checked=${level === n}
+        class=${cls('lvl', level === n && 'on')} onClick=${() => { patch({ level: n }); try { localStorage.setItem('techo5ctl-level', String(n)); } catch { /* no storage */ } }}>${label}</button>`)}</span>
+      <label><input type="checkbox" checked=${onlyHere} onChange=${(e) => setOnlyHere(e.target.checked)} /> Only what is set here</label>
+      <span class="muted">${setCount} set ${type === 'device' ? 'on this device' : 'here'}${hiddenByLevel ? ` · ${hiddenByLevel} more in ${level === 1 ? 'Intermediate and Expert' : 'Expert'}` : ''}</span></p>
+    ${names.length === 0 && html`<p class="note">Nothing matches.</p>`}
+    <div class="cards">${!needle && !onlyHere && before}<${Actions} type=${type} id=${id} hide=${!!needle || onlyHere} />${type === 'fleet' ? html`<${WakeLibrary} hide=${!!needle || onlyHere} />` : html`<${WakeUpload} type=${type} id=${id} hide=${!!needle || onlyHere} />`}
+    ${!needle && !onlyHere && names.length ? html`<h3>Settings</h3>` : ''}${names.map((n) => {
+      const list = sections[n];
+      const nset = list.filter((r) => rowSet(r)).length;
+      const ndrift = list.filter((r) => r.drift).length;
+      const nwait = list.filter((r) => (r.applied ? r.applied.waiting.length > 0
+        : type === 'device' && !r.drift && (rowSet(r) || isSet(r.inherited_value)) && r.reported != null && !sameVal(r.reported, rowSet(r) ? r.value : r.inherited_value))).length;
+      const withVal = list.filter((r) => isSet(shownVal(r)));
+      const vals = withVal.length
+        ? withVal.slice(0, 3).map((r) => `${r.meta.name || r.key} ${fmtVal(r.meta, shownVal(r))}`).join(' · ') + (withVal.length > 3 ? ' …' : '')
+        : `${list.length} setting${list.length === 1 ? '' : 's'}, none managed`;
+      const sum = html`${ndrift ? html`<span class="pill drift">${ndrift} drift</span>` : ''}${nwait ? html`<span class="pill wait">${nwait} applying</span>` : ''}${nset ? html`<span class="pill warn">${nset} set</span>` : ''}${vals}`;
+      return html`<${Card} key=${n} name=${n} title=${n} sum=${sum} open=${!!needle || opened.has(n)}
+        onToggle=${(o) => { if (needle || o === opened.has(n)) return; const s = new Set(opened); o ? s.add(n) : s.delete(n); setOpen(s); }}>
+        ${list.map((r) => html`<${SettingRow} key=${r.key} row=${r} scope=${{ type, id }} knownModels=${knownModels}
+          busy=${busyKey === r.key} onSet=${onSet} onReset=${onReset} onResolve=${onResolve} />`)}</${Card}>`;
+    })}</div>`;
+}
+
+/* ---------------------------------------------------------------- actions */
+function Actions({ type, id, hide }) {
+  const [actions, setActions] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const devs = devicesInScope(type, id);
+  const sig = devs.map((d) => d.id).join(',');
+  useEffect(() => {
+    let dead = false;
+    (async () => {
+      // The contract lists actions per device only: take the union over up to 8 devices in scope.
+      const sample = devs.filter((d) => d.online).slice(0, 8);
+      const lists = await Promise.all(sample.map((d) => api('GET', `api/devices/${encodeURIComponent(d.id)}/actions`).catch(() => [])));
+      const m = new Map();
+      lists.flat().filter((a) => type === 'device' || !a.protected).forEach((a) => m.set(a.key, a));
+      if (!dead) setActions([...m.values()]);
+    })();
+    return () => { dead = true; };
+  }, [type, id, sig]);
+  const [open, setOpenA] = useState(() => getOpen(openKey(type, id)).includes('__actions'));
+  if (!actions || hide) return null;
+  const online = devs.filter((d) => d.online).length;
+  const run = async (a) => {
+    const target = type === 'device' ? 'this device' : `${online} online device${online === 1 ? '' : 's'}`;
+    if (DESTRUCTIVE.test(a.key + ' ' + (a.name || '')) && !(await confirmDlg(`${a.name || a.key}?`, `This will run "${a.name || a.key}" on ${target}.`, a.name || a.key))) return;
+    setBusy(a.key);
+    try {
+      const r = await api('POST', `api/scopes/${type}/${encodeURIComponent(id)}/actions/${encodeURIComponent(a.key)}`, {});
+      const n = (x) => (Array.isArray(x) ? x.length : Number(x) || 0);
+      const extra = r ? [['offline', r.offline], ['failed', r.failed], ['without action', r.without_action]].filter(([, x]) => n(x)).map(([l, x]) => `${n(x)} ${l}`) : [];
+      toast(`${a.name || a.key}: pressed on ${r ? n(r.pressed) : '?'}${extra.length ? ', ' + extra.join(', ') : ''}`, extra.length ? 'error' : 'info');
+    } catch (e) { fail(e); }
+    setBusy(null);
+  };
+  const toggle = (o) => { if (o === open) return; setOpenA(o); const k = openKey(type, id); const a = getOpen(k).filter((x) => x !== '__actions'); if (o) a.push('__actions'); putOpen(k, a); };
+  const sum = type === 'device' ? `${actions.length} buttons` : `${actions.length} buttons, sent to ${online} online of ${devs.length}`;
+  return html`<${Card} name="__actions" title="Buttons" sum=${sum} open=${open} onToggle=${toggle}>
+    ${actions.length === 0 ? html`<p class="note">No buttons${online ? '' : ' (no device online)'}.</p>` : html`<div class="deckrow">${actions.map((a) =>
+      html`<button class=${DESTRUCTIVE.test(a.key + ' ' + (a.name || '')) ? 'danger' : 'quiet'} disabled=${busy === a.key || !online} onClick=${() => run(a)}>${a.name || a.key}</button>`)}</div>`}
+  </${Card}>`;
+}
+
+/* ------------------------------------------------------ wake word upload */
+// A microWakeWord model (.zip with its .json and .tflite) sent to the online devices of this scope. The
+// controller lets itself in on each device's setup page from the API link and sends it there.
+function WakeUpload({ type, id, hide }) {
+  const devs = devicesInScope(type, id);
+  const online = devs.filter((d) => d.online).length;
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const [open, setOpenW] = useState(() => getOpen(openKey(type, id)).includes('__wakeupload'));
+  if (hide) return null;
+  const toggle = (o) => { if (o === open) return; setOpenW(o); const k = openKey(type, id); const a = getOpen(k).filter((x) => x !== '__wakeupload'); if (o) a.push('__wakeupload'); putOpen(k, a); };
+  const name = (did) => (devs.find((d) => d.id === did) || {}).name || did;
+  const send = async (e) => {
+    e.preventDefault();
+    if (!file) return;
+    const target = type === 'device' ? 'this device' : `${online} online device${online === 1 ? '' : 's'}`;
+    if (!(await confirmDlg(`Send ${file.name}?`, `The wake word goes to ${target}. On each, the controller opens the setup page for a moment and lets itself in from the API link; the screen says a browser was let in.`, 'Send', false))) return;
+    setBusy(true); setRes(null);
+    try {
+      const form = new FormData(); form.append('file', file);
+      const r = await upload(`api/scopes/${type}/${encodeURIComponent(id)}/wakewords`, form);
+      setRes(r);
+      toast(`${r.word}: sent to ${r.uploaded.length}${r.failed.length ? `, failed on ${r.failed.length}` : ''}`, r.failed.length ? 'error' : 'info');
+    } catch (ex) { fail(ex); }
+    setBusy(false);
+  };
+  return html`<${Card} name="__wakeupload" title="Upload a wake word" sum=${res ? `${res.word}: sent to ${res.uploaded.length}` : 'microWakeWord .zip'} open=${open} onToggle=${toggle}>
+    <p class="note">A .zip with the model's <code>.json</code> and <code>.tflite</code> (microWakeWord). Once sent, choose it as <a href=${'#' + secId('Wake word')} onClick=${(e) => { e.preventDefault(); bus.emit({ type: 'toc', name: 'Wake word' }); }}>Wake word</a>, the first two settings in the Wake word card. A device keeps up to 8 words sent this way.</p>
+    <form onSubmit=${send}>
+      <label for=${'wz-' + type + id}>Wake word .zip</label>
+      <input id=${'wz-' + type + id} type="file" accept=".zip,application/zip" onChange=${(e) => { setFile(e.target.files[0] || null); setRes(null); }} />
+      <p><button class="btn primary" disabled=${busy || !file || !online}>${busy ? 'Sending…' : `Send to ${type === 'device' ? 'this device' : `${online} online device${online === 1 ? '' : 's'}`}`}</button></p>
+    </form>
+    ${res && html`<ul class="results">
+      ${res.uploaded.map((u) => html`<li key=${u.id}><span class="ok">✓</span> ${name(u.id)}: ${u.answer}</li>`)}
+      ${res.failed.map((u) => html`<li key=${u.id}><span class="bad">✗</span> ${name(u.id)}: ${u.error}</li>`)}
+      ${res.offline.map((i) => html`<li key=${i} class="muted">${name(i)}: offline</li>`)}
+      ${res.unsupported.map((i) => html`<li key=${i} class="muted">${name(i)}: cannot take wake words (no setup page let-in)</li>`)}</ul>`}
+  </${Card}>`;
+}
+
+/* ------------------------------------------------------ wake word library */
+// The fleet's words: kept by the controller and installed on every device that lacks one, when it
+// connects (new devices too) and right after an upload. Removing one stops sending it; devices keep it.
+function WakeLibrary({ hide }) {
+  const { devices } = useApp();
+  const [lib, setLib] = useState(null);
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpenW] = useState(() => getOpen(openKey('fleet', 'fleet')).includes('__wakelib'));
+  const load = useCallback(() => api('GET', 'api/wakewords').then(setLib, fail), []);
+  useEffect(() => { if (open) load(); }, [open]);
+  if (hide) return null;
+  const toggle = (o) => { if (o === open) return; setOpenW(o); const k = openKey('fleet', 'fleet'); const a = getOpen(k).filter((x) => x !== '__wakelib'); if (o) a.push('__wakelib'); putOpen(k, a); };
+  const name = (did) => ((devices || []).find((d) => d.id === did) || {}).name || did;
+  const add = async (e) => {
+    e.preventDefault();
+    if (!file) return;
+    if (!(await confirmDlg(`Add ${file.name} to the fleet?`, 'The controller keeps it and installs it on every device: the online ones now, the others (and new ones) when they connect. A word with the same phrase is replaced.', 'Add', false))) return;
+    setBusy(true);
+    try {
+      const form = new FormData(); form.append('file', file);
+      const r = await upload('api/wakewords', form);
+      setLib({ ...(lib || {}), words: r.words });
+      toast(`${r.word.phrase}: installed on ${r.installed.length}${r.failed.length ? `, failed on ${r.failed.length}` : ''}`, r.failed.length ? 'error' : 'info');
+      setFile(null); e.target.reset();
+    } catch (ex) { fail(ex); }
+    setBusy(false);
+  };
+  const remove = async (w) => {
+    if (!(await confirmDlg(`Remove ${w.phrase} from the library?`, 'The controller stops installing it. Devices that have it keep it; remove it there on the device page if needed.', 'Remove'))) return;
+    try { await api('DELETE', `api/wakewords/${encodeURIComponent(w.key)}`); load(); } catch (ex) { fail(ex); }
+  };
+  const words = (lib && lib.words) || [];
+  const status = (w) => {
+    const parts = [`on ${w.have.length}`];
+    if (w.missing.length) parts.push(`missing on ${w.missing.length}: ${w.missing.map(name).join(', ')}`);
+    if (w.unknown.length) parts.push(`${w.unknown.length} offline or without install: ${w.unknown.map(name).join(', ')}`);
+    return parts.join(' · ');
+  };
+  return html`<${Card} name="__wakelib" title="Wake words for every device" sum=${lib ? `${words.length} in the library` : 'microWakeWord .zip'} open=${open} onToggle=${toggle}>
+    <p class="note">A .zip with the model's <code>.json</code> and <code>.tflite</code> (microWakeWord). The controller keeps it and installs it on every device that lacks it: the online ones now, the others and new devices when they connect. Then choose it as <a href=${'#' + secId('Wake word')} onClick=${(e) => { e.preventDefault(); bus.emit({ type: 'toc', name: 'Wake word' }); }}>Wake word</a>. A device keeps up to ${(lib && lib.max) || 8} words sent this way, so the library does too.</p>
+    ${words.length ? html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Phrase</th><th>Devices</th><th></th></tr></thead><tbody>
+      ${words.map((w) => html`<tr key=${w.key}><td>${w.phrase}<div class="muted">${w.file}</div></td><td>${status(w)}</td>
+        <td><button class="btn" onClick=${() => remove(w)}>Remove</button></td></tr>`)}</tbody></table></div>`
+      : lib && html`<p class="muted">No words in the library yet.</p>`}
+    <form onSubmit=${add}>
+      <label for="wz-lib">Wake word .zip</label>
+      <input id="wz-lib" type="file" accept=".zip,application/zip" onChange=${(e) => setFile(e.target.files[0] || null)} />
+      <p><button class="btn primary" disabled=${busy || !file}>${busy ? 'Adding…' : 'Add to every device'}</button></p>
+    </form>
+  </${Card}>`;
+}
+
+/* ----------------------------------------------------------------- pages */
+function PageHead({ title, sub, children }) {
+  return html`<div class="tabhead">${children ? html`<div class="head-actions">${children}</div>` : html`<span></span>`}<h2>${title}</h2></div>${sub && html`<p class="lead">${sub}</p>`}`;
+}
+
+function ScopePage({ type, id, title, sub }) {
+  const n = devicesInScope(type, id).length;
+  return html`<${ScopeSettings} key=${type + id} type=${type} id=${id} title=${title} sub=${sub || `${n} device${n === 1 ? '' : 's'}`} />`;
+}
+
+function GroupSelect({ value, onChange, exclude, none = '(none)', id }) {
+  const { groups } = useApp();
+  const banned = exclude !== undefined ? groupDescendantIds(exclude) : [];
+  const flat = [];
+  const walk = (parent, depth) => groups.filter((g) => (g.parent_id ?? null) === parent).forEach((g) => { flat.push([g, depth]); walk(g.id, depth + 1); });
+  walk(null, 0);
+  return html`<select id=${id} value=${value ?? ''} onChange=${(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}>
+    <option value="">${none}</option>
+    ${flat.filter(([g]) => !banned.includes(String(g.id))).map(([g, d]) => html`<option value=${g.id}>${' '.repeat(d)}${g.name}</option>`)}</select>`;
+}
+
+function AdoptForm({ device, imports }) {
+  const match = imports.find((i) => (i.mac && device.mac && i.mac.toLowerCase() === device.mac.toLowerCase()) || (i.title && i.title === device.name) || (i.host && i.host === device.ip)
+    || (i.device_id && String(i.device_id) === String(device.id)));
+  const [psk, setPsk] = useState('');
+  const [busy, setBusy] = useState(false);
+  const go = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { await api('POST', `api/devices/${encodeURIComponent(device.id)}/adopt`, { psk: psk.trim() }); toast(`Adopted ${device.name}`); await loadDevices(); }
+    catch (ex) { fail(ex); }
+    setBusy(false);
+  };
+  return html`<form class="adopt" onSubmit=${go}>
+    <input type="password" placeholder="Noise PSK (base64)" value=${psk} onInput=${(e) => setPsk(e.target.value)} autocomplete="off" />
+    ${imports.length ? html`<select value="" onChange=${(e) => { setPsk(e.target.value); e.target.value = ''; }}>
+      <option value="">from Home Assistant…</option>
+      ${[...(match ? [match] : []), ...imports.filter((i) => i !== match)].map((i) => html`<option value=${i.psk}>${i === match ? '✓ ' : ''}${i.title || i.host || i.mac}</option>`)}</select>` : ''}
+    <button class="btn primary" disabled=${busy || !psk.trim()}>Adopt</button></form>`;
+}
+
+function ManualAdd() {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ host: '', port: '6053', psk: '' });
+  const [busy, setBusy] = useState(false);
+  const go = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try {
+      await api('POST', 'api/devices', { host: f.host.trim(), port: Number(f.port) || 6053, psk: f.psk.trim() });
+      toast(`Added ${f.host}`); setF({ host: '', port: '6053', psk: '' }); setOpen(false); await loadDevices();
+    } catch (ex) { fail(ex); }
+    setBusy(false);
+  };
+  if (!open) return html`<button class="btn" onClick=${() => setOpen(true)}>Add device manually</button>`;
+  return html`<form class="manual" onSubmit=${go}>
+    <input placeholder="host or IP" value=${f.host} onInput=${(e) => setF({ ...f, host: e.target.value })} required />
+    <input class="port" type="number" placeholder="port" value=${f.port} onInput=${(e) => setF({ ...f, port: e.target.value })} />
+    <input type="password" placeholder="Noise PSK" value=${f.psk} onInput=${(e) => setF({ ...f, psk: e.target.value })} required />
+    <button class="btn primary" disabled=${busy}>Add</button><button type="button" class="btn" onClick=${() => setOpen(false)}>Cancel</button></form>`;
+}
+
+function DevicesPage() {
+  const { devices } = useApp();
+  const [imports, setImports] = useState([]);
+  useEffect(() => { api('GET', 'api/import/ha').then((r) => setImports(importEntries(r))).catch(() => {}); }, []);
+  const pending = devices.filter((d) => d.pending);
+  const known = devices.filter((d) => !d.pending);
+  const assign = async (d, gid) => { try { await api('PATCH', `api/devices/${encodeURIComponent(d.id)}`, { group_id: gid }); await Promise.all([loadDevices(), loadGroups()]); } catch (e) { fail(e); } };
+  const forget = async (d) => {
+    if (!(await confirmDlg(`Forget ${d.name}?`, 'The controller stops managing this device. Its settings stay as they are.', 'Forget'))) return;
+    try { await api('DELETE', `api/devices/${encodeURIComponent(d.id)}`); await Promise.all([loadDevices(), loadGroups()]); } catch (e) { fail(e); }
+  };
+  return html`<${PageHead} title="Devices" sub=${`${known.length} managed, ${pending.length} pending`}><${ManualAdd} /></${PageHead}>
+    ${pending.length ? html`<fieldset><legend>Waiting for adoption</legend>
+      ${pending.map((d) => html`<div class="pend-row" key=${d.id}><div><b>${d.name}</b> <code>${d.ip}</code> ${d.mac && html`<code class="muted">${d.mac}</code>`}</div><${AdoptForm} device=${d} imports=${imports} /></div>`)}</fieldset>` : ''}
+    <div class="tblwrap"><table class="tbl"><thead><tr><th></th><th>Name</th><th>Model</th><th>Version</th><th>IP</th><th>Group</th><th>Drift</th><th>Seen</th><th></th></tr></thead>
+      <tbody>${known.map((d) => html`<tr key=${d.id}>
+        <td><${Dot} on=${d.online} /></td>
+        <td><a href=${href('device', d.id)}><b>${d.name}</b></a></td>
+        <td>${d.model ? html`<a href=${href('model', d.model)}>${d.model}</a>` : '–'}</td>
+        <td><code>${d.version || '–'}</code></td><td><code>${d.ip || '–'}</code></td>
+        <td><${GroupSelect} value=${d.group_id} onChange=${(g) => assign(d, g)} /></td>
+        <td>${d.drift_count ? html`<span class="pill drift">${d.drift_count}</span>` : html`<span class="muted">0</span>`}</td>
+        <td class="muted">${d.online ? 'now' : ago(d.last_seen)}</td>
+        <td><button class="link" onClick=${() => forget(d)}>Forget</button></td></tr>`)}
+        ${known.length === 0 && html`<tr><td colspan="9" class="muted pad">No devices yet. Adopt a discovered one or add by host.</td></tr>`}</tbody></table></div>`;
+}
+
+function DevicePage({ id }) {
+  const { devices } = useApp();
+  const d = devices.find((x) => String(x.id) === String(id));
+  const [imports, setImports] = useState([]);
+  useEffect(() => { api('GET', 'api/import/ha').then((r) => setImports(importEntries(r))).catch(() => {}); }, []);
+  if (!d) return html`<p class="muted pad">Device not found. <a href=${href('devices')}>Back to devices</a></p>`;
+  const rename = async () => {
+    const v = await ask({ title: 'Rename device', fields: [{ name: 'name', label: 'Name', value: d.name }], ok: 'Save', danger: false });
+    if (v && v.name.trim() && v.name !== d.name) { try { await api('PATCH', `api/devices/${encodeURIComponent(d.id)}`, { name: v.name.trim() }); toast(`Renamed to ${v.name.trim()}; the device restarts to announce it`); loadDevices(); } catch (e) { fail(e); } }
+  };
+  const assign = async (g) => { try { await api('PATCH', `api/devices/${encodeURIComponent(d.id)}`, { group_id: g }); await Promise.all([loadDevices(), loadGroups()]); } catch (e) { fail(e); } };
+  const path = d.group_id !== null && d.group_id !== undefined ? groupPath(d.group_id).map((g) => g.name).join(' / ') : '';
+  const sub = html`${d.online ? 'Online' : `Offline, last seen ${ago(d.last_seen) || 'never'}`} · ${d.model || 'unknown model'} · <code>${d.version || '–'}</code> · <code>${d.ip || '–'}</code>`;
+  const title = html`<${Dot} on=${d.online} /> ${d.name}`;
+  if (d.pending) return html`<${PageHead} title=${title} sub=${sub} /><fieldset><legend>Waiting for adoption</legend><${AdoptForm} device=${d} imports=${imports} /></fieldset>`;
+  const chain = `fleet${d.model ? ` → model ${d.model}` : ''}${path ? ' → ' + path.replace(/ \/ /g, ' → ') : ''} → this device`;
+  const before = html`<${DeviceCard} name="__group" title="Group" sum=${path || 'No group'} store=${'device:' + d.id}>
+      <label for="grp">Group</label><${GroupSelect} id="grp" value=${d.group_id} onChange=${assign} />
+      <p class="note">Settings come from ${chain}; the most specific wins.</p></${DeviceCard}>
+    <${DeviceCard} name="__key" title="Home Assistant key" sum="For adding the device to Home Assistant" store=${'device:' + d.id}><${HaKey} id=${d.id} /></${DeviceCard}>`;
+  return html`<${ScopeSettings} key=${'device' + d.id} type="device" id=${d.id} title=${title} sub=${sub}
+    head=${html`<button type="button" class="quiet" onClick=${rename}>Rename</button>`} before=${before} />`;
+}
+
+// A card of the device page that is not settings, kept open or shut as the setting cards are.
+function DeviceCard({ name, title, sum, store, children }) {
+  const k = 'techo5ctl-open-' + store;
+  const [open, setO] = useState(() => getOpen(k).includes(name));
+  const toggle = (o) => { if (o === open) return; setO(o); const a = getOpen(k).filter((x) => x !== name); if (o) a.push(name); putOpen(k, a); };
+  return html`<${Card} name=${name} title=${title} sum=${sum} open=${open} onToggle=${toggle}>${children}</${Card}>`;
+}
+
+// The device's encryption key, for adding it to Home Assistant. Fetched only on "Show", never kept
+// past this page, and every reveal is audited server-side.
+function HaKey({ id }) {
+  const [psk, setPsk] = useState(null);
+  useEffect(() => setPsk(null), [id]);
+  const show = async () => {
+    try { setPsk((await api('GET', `api/devices/${encodeURIComponent(id)}/key`)).psk); } catch (e) { fail(e); }
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(psk); toast('Key copied'); }
+    catch { toast('Copy failed: select the key and copy it by hand', 'error'); }
+  };
+  return html`<p class="note">Home Assistant asks for this encryption key when it adds the device (ESPHome integration).</p>
+    ${psk === null
+      ? html`<p><button type="button" class="quiet" onClick=${show}>Show key</button></p>`
+      : html`<div class="hakey-row"><code class="hakey-val" onClick=${(e) => window.getSelection().selectAllChildren(e.currentTarget)}>${psk}</code>
+          <button type="button" class="quiet" onClick=${copy}>Copy</button><button type="button" class="quiet" onClick=${() => setPsk(null)}>Hide</button></div>`}`;
+}
+
+function ModelsPage() {
+  const { devices } = useApp();
+  const models = [...new Set(devices.filter((d) => !d.pending && d.model).map((d) => d.model))].sort();
+  return html`<${PageHead} title="Models" sub="Discovered from the devices; settings here apply to every device of that model." />
+    <div class="models">${models.map((m) => { const ds = devices.filter((d) => d.model === m); return html`<a class="mcard" href=${href('model', m)}>
+      <b>${m}</b><span class="muted">${ds.length} device${ds.length === 1 ? '' : 's'}, ${ds.filter((d) => d.online).length} online</span></a>`; })}
+    ${models.length === 0 && html`<p class="muted">No models yet.</p>`}</div>`;
+}
+
+function GroupsPage() {
+  const { groups, devices } = useApp();
+  const [dragOver, setDragOver] = useState(null);
+  const assign = async (deviceId, gid) => {
+    try { await api('PATCH', `api/devices/${encodeURIComponent(deviceId)}`, { group_id: gid }); await Promise.all([loadDevices(), loadGroups()]); } catch (e) { fail(e); }
+  };
+  const create = async (parent) => {
+    const v = await ask({ title: parent ? `New group in ${groupById(parent).name}` : 'New group', fields: [{ name: 'name', label: 'Name' }], ok: 'Create', danger: false });
+    if (v && v.name.trim()) { try { await api('POST', 'api/groups', { name: v.name.trim(), parent_id: parent ?? null }); loadGroups(); } catch (e) { fail(e); } }
+  };
+  const rename = async (g) => {
+    const v = await ask({ title: 'Rename group', fields: [{ name: 'name', label: 'Name', value: g.name }], ok: 'Save', danger: false });
+    if (v && v.name.trim() && v.name !== g.name) { try { await api('PATCH', `api/groups/${g.id}`, { name: v.name.trim() }); loadGroups(); } catch (e) { fail(e); } }
+  };
+  const move = async (g) => {
+    const opts = [{ value: '', label: '(top level)' }];
+    const walk = (p, dep) => groups.filter((x) => (x.parent_id ?? null) === p).forEach((x) => { if (!groupDescendantIds(g.id).includes(String(x.id))) opts.push({ value: String(x.id), label: ' '.repeat(dep) + x.name }); walk(x.id, dep + 1); });
+    walk(null, 0);
+    const v = await ask({ title: `Move ${g.name}`, fields: [{ name: 'parent', label: 'New parent', type: 'select', options: opts, value: g.parent_id === null || g.parent_id === undefined ? '' : String(g.parent_id) }], ok: 'Move', danger: false });
+    if (v) { try { await api('PATCH', `api/groups/${g.id}`, { parent_id: v.parent === '' ? null : Number(v.parent) }); await Promise.all([loadGroups(), loadDevices()]); } catch (e) { fail(e); } }
+  };
+  const del = async (g) => {
+    if (!(await confirmDlg(`Delete ${g.name}?`, 'Its settings are removed. Child groups and devices move up one level.', 'Delete'))) return;
+    try { await api('DELETE', `api/groups/${g.id}`); await Promise.all([loadGroups(), loadDevices()]); } catch (e) { fail(e); }
+  };
+  const drop = (e, gid) => {
+    e.preventDefault(); setDragOver(null);
+    const did = e.dataTransfer.getData('text/plain');
+    if (did) assign(did, gid);
+  };
+  const dz = (gid) => ({
+    onDragOver: (e) => { e.preventDefault(); setDragOver(String(gid)); },
+    onDragLeave: () => setDragOver(null), onDrop: (e) => drop(e, gid === 'none' ? null : gid),
+  });
+  const chip = (d) => html`<span class="chip" key=${d.id} draggable="true" onDragStart=${(e) => e.dataTransfer.setData('text/plain', String(d.id))}>
+    <${Dot} on=${d.online} /><a href=${href('device', d.id)}>${d.name}</a>
+    <${GroupSelect} value=${d.group_id} onChange=${(g) => assign(d.id, g)} none="unassigned" /></span>`;
+  const node = (g, depth) => html`<div class="gnode" key=${g.id}>
+    <div class=${cls('ghead', dragOver === String(g.id) && 'over')} ...${dz(g.id)}>
+      <a class="gname" href=${href('group', g.id)}>${g.name}</a>
+      <span class="muted">${devices.filter((d) => String(d.group_id) === String(g.id)).length} direct</span>
+      <span class="grow"></span>
+      <button class="link" onClick=${() => create(g.id)}>+ subgroup</button><button class="link" onClick=${() => rename(g)}>Rename</button>
+      <button class="link" onClick=${() => move(g)}>Move</button><button class="link danger" onClick=${() => del(g)}>Delete</button></div>
+    <div class="gdevs" ...${dz(g.id)}>${devices.filter((d) => String(d.group_id) === String(g.id)).map(chip)}</div>
+    <div class="gkids">${groups.filter((x) => String(x.parent_id) === String(g.id)).map((x) => node(x, depth + 1))}</div></div>`;
+  const unassigned = devices.filter((d) => !d.pending && (d.group_id === null || d.group_id === undefined));
+  return html`<${PageHead} title="Groups" sub="Nested; a device is in one group and inherits from its ancestors. Drag a device chip onto a group, or use its select."><button class="btn primary" onClick=${() => create(null)}>New group</button></${PageHead}>
+    <div class="tree">${groups.filter((g) => g.parent_id === null || g.parent_id === undefined).map((g) => node(g, 0))}
+      ${groups.length === 0 && html`<p class="muted pad">No groups yet.</p>`}</div>
+    <fieldset class=${cls(dragOver === 'none' && 'over')} ...${dz('none')}><legend>Devices in no group</legend>
+      <div class="gdevs">${unassigned.map(chip)}${unassigned.length === 0 && html`<span class="muted">All devices are in a group.</span>`}</div></fieldset>`;
+}
+
+function AuditPage() {
+  const [rows, setRows] = useState(null);
+  const load = useCallback(() => api('GET', 'api/audit?limit=200').then(setRows).catch(fail), []);
+  useEffect(() => { load(); }, [load]);
+  useBus((e) => {
+    if (e.row || e.entry) setRows((r) => [e.row || e.entry, ...(r || [])].slice(0, 200));
+    else load();
+  }, ['audit']);
+  const v = (x) => (x === null || x === undefined ? '–' : typeof x === 'object' ? JSON.stringify(x) : String(x));
+  const scope = (r) => r.scope || [r.scope_type, r.scope_id].filter(Boolean).join(':') || '–';
+  return html`<${PageHead} title="Audit" sub="Every write, newest first. Updates live." />
+    ${!rows ? html`<p class="muted">Loading…</p>` : html`<div class="tblwrap"><table class="tbl"><thead><tr><th>When</th><th>Who</th><th>Scope</th><th>Key</th><th>Old</th><th>New</th><th>Devices</th></tr></thead>
+      <tbody>${rows.map((r, i) => html`<tr key=${r.id ?? i}><td class="muted" title=${r.ts}>${r.ts ? new Date(r.ts).toLocaleString() : ''}</td><td>${r.who || r.user || ''}</td><td><code>${scope(r)}</code></td>
+        <td><code>${r.key}</code></td><td>${v(r.old ?? r.old_value)}</td><td>${v(r.new ?? r.new_value)}</td><td>${Array.isArray(r.devices) ? r.devices.length : v(r.devices)}</td></tr>`)}
+        ${rows.length === 0 && html`<tr><td colspan="7" class="muted pad">No entries.</td></tr>`}</tbody></table></div>`}`;
+}
+
+function FirmwarePage() {
+  const [data, setData] = useState(null);
+  const [form, setForm] = useState({ arch: 'arm-dot', version: '', notes: '' });
+  const [files, setFiles] = useState({ binary: null, rootfs: null });
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api('GET', 'api/firmware').then(setData).catch(fail), []);
+  useEffect(() => { load(); }, [load]);
+  const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
+  const archs = data ? [...new Set([...Object.keys(data.devices), ...data.builds.map((b) => b.arch)])].sort() : [];
+  const send = async (e) => {
+    e.preventDefault();
+    if (!files.binary) return;
+    const who = (data.devices[form.arch] || []).length;
+    if (!(await confirmDlg(`Offer ${form.version} to ${form.arch}?`, `Every ${form.arch} device built for this controller (${who} known) is offered it in Home Assistant, and installs it on its own where "Install updates automatically" is on. It replaces the build offered now.`, 'Upload', false))) return;
+    setBusy(true);
+    try {
+      const f = new FormData();
+      Object.entries(form).forEach(([k, v]) => f.append(k, v));
+      f.append('binary', files.binary);
+      if (files.rootfs) f.append('rootfs', files.rootfs);
+      const b = await upload('api/firmware', f);
+      toast(`${b.version} offered to ${b.arch}`);
+      setFiles({ binary: null, rootfs: null });
+      load();
+    } catch (ex) { fail(ex); }
+    setBusy(false);
+  };
+  const remove = async (arch) => {
+    if (!(await confirmDlg(`Stop offering ${arch}'s build?`, 'Devices of this architecture then ask their release channel again (GitHub), and are offered the official release.'))) return;
+    try { await api('DELETE', `api/firmware/${encodeURIComponent(arch)}`); toast(`${arch}: no build offered`); load(); } catch (ex) { fail(ex); }
+  };
+  const copy = () => navigator.clipboard && navigator.clipboard.writeText(data.public_key).then(() => toast('Public key copied'));
+  if (!data) return html`<${PageHead} title="Firmware" /><p class="muted">Loading…</p>`;
+  return html`<${PageHead} title="Firmware" sub="Builds of your own, signed by this controller and offered to its devices before their release channel." />
+    <fieldset><legend>Signing key</legend>
+      <p class="note">A device takes builds from here only if its firmware was built with this public key and this controller's address (<code>update.ownerKey</code>, <code>update.ownerURL</code>). The private half stays in the controller's data folder.</p>
+      <p><code class="wrapcode">${data.public_key}</code> <button class="btn" type="button" onClick=${copy}>Copy</button></p></fieldset>
+    <fieldset><legend>Automatic builds</legend>
+      ${data.autobuild ? html`<p><span class=${data.autobuild.result === 'ok' ? 'ok' : 'bad'}>${data.autobuild.result === 'ok' ? '✓' : '✗'}</span> ${data.autobuild.message}</p>
+        <p class="note">Last run ${new Date(data.autobuild.at).toLocaleString()}${data.autobuild.release ? html` · release <code>${data.autobuild.release}</code>` : ''}${data.autobuild.upstream ? html` · upstream <code>${data.autobuild.upstream}</code>` : ''}${data.autobuild.fork ? html` · sglabs <code>${data.autobuild.fork}</code>` : ''}</p>`
+        : html`<p class="muted">No automatic build has run yet.</p>`}
+      <p class="note">Every hour nero checks for a new official release or new commits on the fork's <code>sglabs</code> branch, merges upstream into it, runs the tests, builds and offers the result here. A conflict or failed test offers nothing and shows here and in Unraid's notifications.</p></fieldset>
+    <fieldset><legend>Offered now</legend>
+      <div class="tblwrap"><table class="tbl"><thead><tr><th>Architecture</th><th>Build</th><th>Devices</th><th></th></tr></thead><tbody>
+      ${archs.map((a) => { const b = data.builds.find((x) => x.arch === a); const devs = data.devices[a] || [];
+        return html`<tr key=${a}><td><code>${a}</code></td>
+          <td>${b ? html`<b>${b.version}</b><br /><span class="muted">${mb(b.binary.size)} daemon${b.rootfs ? ` · ${mb(b.rootfs.size)} root filesystem` : ''} · ${new Date(b.uploaded_at * 1000).toLocaleString()}</span>` : html`<span class="muted">none: the release channel</span>`}</td>
+          <td>${devs.length ? devs.map((d) => html`<div key=${d.id}>${d.name} <span class=${cls('muted', b && d.version === b.version && 'ok')}>${d.version || ''}${b && d.version === b.version ? ' ✓' : ''}</span></div>`) : html`<span class="muted">–</span>`}</td>
+          <td>${b && html`<button class="btn danger" type="button" onClick=${() => remove(a)}>Remove</button>`}</td></tr>`; })}
+      ${archs.length === 0 && html`<tr><td colspan="4" class="muted pad">No devices and no builds yet.</td></tr>`}</tbody></table></div></fieldset>
+    <fieldset><legend>Upload a build</legend>
+      <form onSubmit=${send}>
+        <label for="fw-arch">Architecture</label>
+        <input id="fw-arch" list="fw-archs" value=${form.arch} onInput=${(e) => setForm({ ...form, arch: e.target.value.trim() })} />
+        <datalist id="fw-archs">${archs.map((a) => html`<option value=${a} />`)}</datalist>
+        <label for="fw-version">Version</label>
+        <input id="fw-version" placeholder="v1.0.106-sglabs.1" value=${form.version} onInput=${(e) => setForm({ ...form, version: e.target.value.trim() })} />
+        <p class="note">Has to rank above what the devices run, as Home Assistant ranks it: the next patch number with a prerelease of your own, e.g. <code>v1.0.106-sglabs.1</code> on top of v1.0.105.</p>
+        <label for="fw-bin">Daemon (echod)</label>
+        <input id="fw-bin" type="file" onChange=${(e) => setFiles({ ...files, binary: e.target.files[0] || null })} />
+        <label for="fw-rootfs">Root filesystem (.tar.gz, for devices that update by slot: every Echo Dot)</label>
+        <input id="fw-rootfs" type="file" accept=".gz,.tgz,application/gzip" onChange=${(e) => setFiles({ ...files, rootfs: e.target.files[0] || null })} />
+        <label for="fw-notes">Notes (shown on Home Assistant's update card)</label>
+        <textarea id="fw-notes" rows="3" value=${form.notes} onInput=${(e) => setForm({ ...form, notes: e.target.value })}></textarea>
+        <p><button class="btn primary" disabled=${busy || !files.binary || !form.version || !form.arch}>${busy ? 'Uploading…' : 'Upload and offer'}</button></p>
+      </form></fieldset>`;
+}
+
+function SettingsPage() {
+  const [policy, setPolicy] = useState(null);
+  const [imports, setImports] = useState(null);
+  useEffect(() => {
+    api('GET', 'api/policy').then(setPolicy).catch(fail);
+    api('GET', 'api/import/ha').then((r) => setImports(importEntries(r))).catch(() => setImports([]));
+  }, []);
+  const choose = async (drift_policy) => {
+    try { setPolicy(await api('PUT', 'api/policy', { drift_policy })); toast(`Drift policy: ${drift_policy}`); } catch (e) { fail(e); }
+  };
+  const opts = [['report', 'Report', 'Flag drift in the UI and let me choose: re-apply, or keep the device value as an override.'],
+    ['enforce', 'Enforce', 'Re-apply the managed value automatically, 5 seconds after a device changes.']];
+  return html`<${PageHead} title="Settings" />
+    <${Account} /><${Users} />
+    <fieldset><legend>Drift policy</legend><p class="note">What happens when a managed setting is changed on the device or from Home Assistant.</p>
+      ${!policy ? html`<p class="muted">Loading…</p>` : opts.map(([v, t, d]) => html`<label class=${cls('radio', policy.drift_policy === v && 'sel')}>
+        <input type="radio" name="drift" checked=${policy.drift_policy === v} onChange=${() => choose(v)} /><span><b>${t}</b><br /><span class="muted">${d}</span></span></label>`)}</fieldset>
+    <fieldset><legend>Home Assistant import</legend><p class="note">PSKs found in Home Assistant's config entries. Pick one when adopting a device.</p>
+      ${!imports ? html`<p class="muted">Loading…</p>` : imports.length === 0 ? html`<p class="muted">Nothing found. Mount Home Assistant's <code>.storage</code> and set <code>HA_STORAGE</code>.</p>`
+        : html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Name</th><th>MAC</th><th>PSK</th></tr></thead><tbody>${imports.map((i) => html`<tr><td>${i.title || '–'}</td><td><code>${i.mac || '–'}</code></td><td><code>${i.psk ? i.psk.slice(0, 6) + '…' : '–'}</code></td></tr>`)}</tbody></table></div>`}</fieldset>`;
+}
+
+function Account() {
+  const { user } = useApp();
+  const empty = { current: '', next: '', again: '' };
+  const [f, setF] = useState(empty);
+  const [busy, setBusy] = useState(false);
+  const bad = f.next && f.next.length < 8 ? 'At least 8 characters.' : f.again && f.again !== f.next ? 'The new passwords differ.' : '';
+  const go = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { await api('POST', 'api/auth/password', { current: f.current, new: f.next }); setF(empty); toast('Password changed. Your other sessions were signed out.'); }
+    catch (ex) { fail(ex); }
+    setBusy(false);
+  };
+  return html`<fieldset id="account"><legend>Account</legend>
+    <p class="note">Signed in as <b>${user === true ? '' : user}</b>. Changing the password signs out your other browsers.</p>
+    <form onSubmit=${go}>
+      <input type="text" autocomplete="username" value=${user === true ? '' : user} hidden readonly />
+      <label for="pc">Current password</label><input id="pc" type="password" autocomplete="current-password" value=${f.current} onInput=${(e) => setF({ ...f, current: e.target.value })} />
+      <label for="pn">New password, at least 8 characters</label><input id="pn" type="password" autocomplete="new-password" value=${f.next} onInput=${(e) => setF({ ...f, next: e.target.value })} />
+      <label for="pa">New password again</label><input id="pa" type="password" autocomplete="new-password" value=${f.again} onInput=${(e) => setF({ ...f, again: e.target.value })} />
+      ${bad && html`<p class="bad">${bad}</p>`}
+      <p><button class="btn primary" disabled=${busy || !f.current || f.next.length < 8 || f.next !== f.again}>Change password</button></p>
+    </form></fieldset>`;
+}
+
+function Users() {
+  const { user } = useApp();
+  const [rows, setRows] = useState(null);
+  const load = () => api('GET', 'api/users').then(setRows).catch(fail);
+  useEffect(() => { load(); }, []);
+  const add = async () => {
+    const v = await ask({ title: 'Add user', message: 'Every user can do everything in the dashboard.', ok: 'Add', danger: false,
+      fields: [{ name: 'username', label: 'Username (a-z, 0-9, . _ -)' }, { name: 'password', label: 'Password, at least 8 characters', type: 'password' }] });
+    if (!v) return;
+    try { await api('POST', 'api/users', { username: v.username.trim(), password: v.password }); toast(`Added ${v.username.trim().toLowerCase()}`); load(); } catch (e) { fail(e); }
+  };
+  const reset = async (u) => {
+    const v = await ask({ title: `New password for ${u.username}`, message: 'Their open sessions are signed out.', ok: 'Set password', danger: false,
+      fields: [{ name: 'password', label: 'Password, at least 8 characters', type: 'password' }] });
+    if (!v) return;
+    try { await api('PUT', `api/users/${encodeURIComponent(u.username)}/password`, { password: v.password }); toast(`Password set for ${u.username}`); load(); } catch (e) { fail(e); }
+  };
+  const del = async (u) => {
+    if (!(await confirmDlg(`Delete ${u.username}?`, 'They are signed out and can no longer sign in.', 'Delete'))) return;
+    try { await api('DELETE', `api/users/${encodeURIComponent(u.username)}`); toast(`Deleted ${u.username}`); load(); } catch (e) { fail(e); }
+  };
+  const when = (t) => (t ? new Date(t * 1000).toLocaleDateString() : '–');
+  return html`<fieldset id="users"><legend>Users</legend>
+    ${!rows ? html`<p class="muted">Loading…</p>` : html`<div class="tblwrap"><table class="tbl"><thead><tr><th>User</th><th>Created</th><th>Password changed</th><th>Signed in</th><th></th></tr></thead>
+      <tbody>${rows.map((u) => html`<tr key=${u.username}><td><b>${u.username}</b>${u.username === user ? html` <span class="muted">(you)</span>` : ''}</td>
+        <td class="muted">${when(u.created_at)}</td><td class="muted">${when(u.password_changed_at)}</td><td class="muted">${u.sessions} session${u.sessions === 1 ? '' : 's'}</td>
+        <td>${u.username === user ? html`<a class="muted" href="#account">change under Account</a>` : html`<div class="deckrow"><button class="btn" onClick=${() => reset(u)}>Set password</button><button class="btn danger" onClick=${() => del(u)}>Delete</button></div>`}</td></tr>`)}</tbody></table></div>`}
+    <p><button class="btn" onClick=${add}>Add user</button></p></fieldset>`;
+}
+
+/* -------------------------------------------------------------------- app */
+function Page({ route }) {
+  const { devices } = useApp();
+  switch (route.name) {
+    case 'models': return html`<${ModelsPage} />`;
+    case 'model': return html`<${ScopePage} type="model" id=${route.id} title=${`Model: ${route.id}`} />`;
+    case 'groups': return html`<${GroupsPage} />`;
+    case 'group': {
+      const g = groupById(route.id);
+      if (!g) return html`<p class="muted pad">Group not found.</p>`;
+      const path = groupPath(g.id).map((x) => x.name).join(' / ');
+      return html`<${ScopePage} type="group" id=${route.id} title=${`Group: ${g.name}`} sub=${html`${path} · ${devicesInScope('group', g.id).length} devices`} />`;
+    }
+    case 'fleet': return html`<${ScopePage} type="fleet" id="fleet" title="Fleet" sub=${`${devices.filter((d) => !d.pending).length} devices, defaults for everything`} />`;
+    case 'device': return html`<${DevicePage} id=${route.id} />`;
+    case 'audit': return html`<${AuditPage} />`;
+    case 'firmware': return html`<${FirmwarePage} />`;
+    case 'settings': return html`<${SettingsPage} />`;
+    default: return html`<${DevicesPage} />`;
+  }
+}
+
+function App() {
+  const { ready, user, setup } = useApp();
+  const route = useRoute();
+  if (!ready) return html`<p class="boot">Loading…</p>`;
+  if (!user) return html`${setup ? html`<${Setup} />` : html`<${Login} />`}<${Toasts} />`;
+  return html`<div class="wrap"><${Top} /><div class="layout"><${Nav} route=${route} /><main><${Page} route=${route} key=${route.parts.join('/')} /></main></div></div><${Modal} /><${Toasts} />`;
+}
+
+(async () => {
+  await initMock();
+  render(html`<${App} />`, document.getElementById('app'));
+  try { const me = await api('GET', 'api/auth/me'); await startSession((me && (me.username || me.user)) || true); }
+  catch (e) {
+    let setup = false;
+    try { setup = !!(await api('GET', 'api/setup')).needed; } catch { /* older backend */ }
+    patch({ ready: true, user: null, setup });
+  }
+})();

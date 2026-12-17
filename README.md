@@ -1,0 +1,96 @@
+# TECHO5 Controller
+
+A fleet controller for [TECHO5](https://github.com/HuskerMinion/techo5) Echo devices (Echo Dot, Show 5, ...).
+TECHO5 devices speak the ESPHome native API and have no controller of their own. This app is a second API
+client beside Home Assistant: it sets a value once for the whole fleet, a group or one device, keeps the
+devices on it, and shows when something else changed a value.
+
+![The dashboard: a device page with its settings in cards, one showing a value changed on the device](docs/screenshot.jpg)
+
+The dashboard looks and works like a TECHO5 device's own setup page: a rail of tabs on the left (Devices,
+Fleet, Groups, Audit, Settings, Models), and every page's settings in cards that open and close.
+
+## Run
+
+```sh
+cp .env.example .env        # set POSTGRES_PASSWORD (openssl rand -base64 24)
+docker compose up -d --build
+```
+
+Compose starts the controller and a Postgres 17 database for it (data in `./pgdata`, published on
+`127.0.0.1` only). Open `http://<host>:8790`: on first start a setup page asks for the admin username and
+password. Add more users and change passwords later under **Settings**. The container uses host networking
+so mDNS discovery sees the LAN. `./data` keeps `secret.key`, which decrypts the stored PSKs.
+
+Upgrading from a version that used SQLite: keep `./data` mounted. On the first start with an empty
+Postgres database, `data/techo5ctl.db` is imported once and renamed to `techo5ctl.db.migrated`. Everyone
+signs in again.
+
+Without Docker: `pip install -r requirements.txt`, point the `POSTGRES_*` variables at a database, and run
+`DATA_DIR=./data python -m techo5ctl`.
+
+| Variable | Meaning |
+|---|---|
+| `WEB_PORT` | dashboard port (8790) |
+| `POSTGRES_HOST`, `POSTGRES_PORT` | database server (`127.0.0.1`, `5432`) |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | database, and the login compose creates it with |
+| `POSTGRES_SSLMODE` | optional, for a Postgres elsewhere (`require`, `verify-full`, ...) |
+| `ADMIN_PASSWORD` | optional: creates user `admin` with it on first start instead of the setup page |
+| `HA_STORAGE` | path to Home Assistant's `.storage` (mounted), to import device PSKs |
+| `DISCOVERY` | `1` browses `_esphomelib._tcp` for TECHO5 devices |
+| `LOG_LEVEL` | `INFO`, `DEBUG`, ... |
+
+## Adopt devices
+
+Devices found by mDNS (`platform=echolocal`) appear as **pending**. Adopt one by giving its Noise PSK: paste
+it (the key Home Assistant uses, base64, 32 bytes), or use the HA import when `HA_STORAGE` is mounted. A
+device can also be added by host and port. PSKs are stored encrypted (`data/secret.key`).
+
+## Scopes
+
+Each setting is an ESPHome entity (`switch`, `number`, `select`, `text`), keyed by its object id (`volume`,
+`microphone_mixing`, ...). The catalog comes from the devices themselves, so a control is only offered for
+devices that have it.
+
+A value resolves per key, most specific wins:
+
+```
+fleet  ->  model (biscuit, cannoli, cronos)  ->  groups (root to leaf)  ->  device
+```
+
+A scope stores only the keys it sets; the rest inherit. Deleting a value ("reset to inherit") falls back to
+the next scope up. A key no scope sets is unmanaged and never written. Security-related keys (mic mute, SSH,
+remote API, ...) are device-only. The device's value is rewritten on connect and whenever a scope changes.
+
+If a value is changed elsewhere (Home Assistant, the screen), the key shows as **drift**. The `drift_policy`
+is `report` (default; re-apply or keep it as a device override) or `enforce` (re-applied after 5 s).
+
+## Try it without hardware
+
+`tools/fakedevice` simulates a biscuit, cannoli and cronos with the entity lists dumped from the real TECHO5
+registry, over the same library TECHO5 uses.
+
+```sh
+cd tools/fakedevice && go run . --count 3 --psk "$(python3 -c 'import os,base64;print(base64.b64encode(os.urandom(32)).decode())')"
+# or: docker compose --profile sim up   (PSK from FAKE_PSK)
+```
+
+Devices listen on 6053, 6054, ... and advertise over mDNS. `http://127.0.0.1:7053/state` shows the values,
+`/log` the writes received, `POST /set?key=volume&value=12` simulates Home Assistant changing a value, and
+`--chaos 20s` does that at random. `tests/e2e/run.sh` runs the controller against three of them.
+
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLAUDE.md](CLAUDE.md) for the layout, commands and rules, and
+[PLAN.md](PLAN.md) for the design and the REST contract. The dashboard runs without a backend at
+`techo5ctl/static/index.html?mock=1&auth=1` from any static file server.
+
+## Security
+
+The controller stores your devices' encryption keys and can change every setting on them. Keep it on your
+LAN or behind a VPN; see [SECURITY.md](SECURITY.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party parts (Preact, htm, the TECHO5 setup page style and entity lists)
+are listed in [NOTICE](NOTICE). Not affiliated with Amazon; Echo is a trademark of Amazon.com, Inc.

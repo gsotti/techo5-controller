@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Runtime state and secrets
+data/
+.env
+
+# Build output
+tools/fakedevice/fakedevice
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+pgdata/

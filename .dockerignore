@@ -1,0 +1,15 @@
+.git
+.venv
+.pytest_cache
+__pycache__
+*.pyc
+data
+.env
+tests
+tools
+docs
+*.md
+requirements-dev.txt
+.github
+.editorconfig
+pgdata
