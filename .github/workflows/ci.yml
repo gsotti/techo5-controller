@@ -45,7 +45,7 @@ jobs:
         working-directory: tools/fakedevice
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: tools/fakedevice/go.mod
           cache-dependency-path: tools/fakedevice/go.sum
@@ -76,7 +76,7 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements*.txt
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: tools/fakedevice/go.mod
           cache-dependency-path: tools/fakedevice/go.sum
