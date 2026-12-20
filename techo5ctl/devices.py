@@ -420,6 +420,9 @@ class DeviceManager:
                 "id": d["id"], "mac": d["mac"], "name": d["friendly_name"] or d["name"] or d["id"],
                 "model": d["model"], "version": d["version"], "ip": d["host"], "host": d["host"],
                 "port": d["port"], "online": bool(link and link.online), "group_id": d["group_id"],
+                # the first reconcile after connecting has run: until then a value changed on the
+                # device is not drift yet, as that reconcile writes the desired one over it
+                "reconciled": bool(link and link.online and link.reconciled),
                 "pending": bool(d["pending"]), "drift_count": len(link.drift) if link else 0,
                 "last_seen": d["last_seen"],
             })

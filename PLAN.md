@@ -103,7 +103,7 @@ GET  /api/setup -> {needed}                POST /api/setup {username, password} 
 GET  /api/users                            POST /api/users {username, password}
 PUT  /api/users/{name}/password {password} DELETE /api/users/{name}   (not yourself, not the last one)
 GET  /api/devices                          -> [{id, mac, name, model, version, ip, online, group_id,
-                                               pending, drift_count, last_seen}]
+                                               pending, reconciled, drift_count, last_seen}]
 POST /api/devices {host, port?, psk}       manual add
 POST /api/devices/{id}/adopt {psk}         DELETE /api/devices/{id}
 PATCH /api/devices/{id} {name?, group_id?}

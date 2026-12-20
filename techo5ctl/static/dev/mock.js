@@ -118,7 +118,7 @@ const descendants = (gid) => {
 const devicesIn = (t, i) => devices.filter((d) => !d.pending && (
   t === 'fleet' || (t === 'model' && d.model === i) ||
   (t === 'group' && descendants(Number(i)).includes(d.group_id)) || (t === 'device' && d.id === i)));
-const snap = (d) => ({ ...d, drift_count: driftKeys(d).length, last_seen: d.online ? new Date().toISOString() : '2026-12-12T18:02:11Z' });
+const snap = (d) => ({ ...d, reconciled: d.online, drift_count: driftKeys(d).length, last_seen: d.online ? new Date().toISOString() : '2026-12-12T18:02:11Z' });
 const driftKeys = (d) => Object.keys(reported[d.id] || {}).filter((k) => { const r = resolve(d, k); return r && r[0] !== reported[d.id][k]; });
 
 function reconcile(devs) {

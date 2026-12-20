@@ -148,6 +148,7 @@ def _device_row(app, d: dict, snap: dict) -> dict:
         "model": d.get("model"), "version": s.get("version") or d.get("version"),
         "ip": s.get("ip") or d.get("host"), "online": bool(s.get("online", False)),
         "group_id": d.get("group_id"), "pending": bool(d.get("pending")),
+        "reconciled": bool(s.get("reconciled", False)),
         "drift_count": len(_drift_keys(app, d["id"])) if not d.get("pending") else 0,
         "last_seen": s.get("last_seen") or d.get("last_seen"),
     }

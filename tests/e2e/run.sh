@@ -96,8 +96,11 @@ done
 [ "${#IDS[@]}" -eq 3 ] || exit 1
 
 echo "== wait for online"
+# Online and reconciled: a device is reconciled a second after it connects (devices.py), and that pass
+# writes the desired values over anything the simulator changed before it, which the drift test would
+# read as the report policy rewriting the value.
 for i in $(seq 1 60); do
-  n="$(api GET /api/devices | jq_ "sum(1 for x in d if x['online'])")"
+  n="$(api GET /api/devices | jq_ "sum(1 for x in d if x['online'] and x['reconciled'])")"
   [ "$n" = 3 ] && break; sleep 0.5
 done
 [ "$n" = 3 ] && pass "3 devices online" || { fail "only ${n:-0} online"; tail -20 "$WORK/controller.log"; exit 1; }
