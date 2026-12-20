@@ -1,6 +1,6 @@
 aiohttp>=3.10
 aioesphomeapi>=46.35.1
-zeroconf>=0.140
+zeroconf>=0.154.1
 cryptography>=43
 bcrypt>=4.2
 psycopg[binary]>=3.3.10
