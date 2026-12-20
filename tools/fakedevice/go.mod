@@ -2,7 +2,7 @@ module github.com/techo5-controller/fakedevice
 
 go 1.27
 
-require github.com/ygelfand/go-esphome-device v0.0.21
+require github.com/ygelfand/go-esphome-device v0.0.24
 
 require (
 	github.com/flynn/noise v1.1.0 // indirect
