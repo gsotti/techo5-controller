@@ -3,4 +3,4 @@ aioesphomeapi>=44
 zeroconf>=0.140
 cryptography>=43
 bcrypt>=4.2
-psycopg[binary]>=3.2
+psycopg[binary]>=3.3.10
