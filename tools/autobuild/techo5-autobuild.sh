@@ -73,16 +73,24 @@ gorun -w /w/repo "$GO_IMAGE" git fetch -q fork "$BRANCH" || fail "fetching the f
 UP_SHA=$(git -c safe.directory='*' -C "$W/repo" rev-parse --short upstream/main)
 FORK_SHA=$(git -c safe.directory='*' -C "$W/repo" rev-parse --short "fork/$BRANCH")
 
-LAST=$(cat "$STATE" 2>/dev/null)     # "<tag> <fork sha> <n>"
-read -r LAST_TAG LAST_FORK LAST_N <<<"$LAST"
+LAST=$(cat "$STATE" 2>/dev/null)     # "<tag> <fork sha> <n> <suffix>"
+read -r LAST_TAG LAST_FORK LAST_N LAST_SUFFIX <<<"$LAST"
 if [ "${1:-}" != "--force" ] && [ "$TAG" = "${LAST_TAG:-}" ] && [ "$FORK_SHA" = "${LAST_FORK:-}" ]; then
 	echo "nothing new ($TAG, fork $FORK_SHA)"; exit 0
 fi
 # The version ranks above the release it is built on: its next patch, with our prerelease. A rebuild on
 # the same release (the fork changed) counts up the prerelease.
+#
+# The prerelease was "sglabs" before it was "custom". Home Assistant ranks prereleases by their text, and
+# "custom" sorts before "sglabs": a rebuild on a release already built as -sglabs.N keeps that name (a
+# state line from then has no suffix), or v1.0.113-custom.2 would rank below v1.0.113-sglabs.1 and never
+# be offered. The next release's patch number ranks above either, so it starts as -custom.1.
 IFS=. read -r MA MI PA <<<"${REL#v}"
-N=1; [ "$TAG" = "${LAST_TAG:-}" ] && N=$(( ${LAST_N:-0} + 1 ))
-VERSION="v$MA.$MI.$((PA + 1))-sglabs.$N"
+N=1 SUFFIX=custom
+if [ "$TAG" = "${LAST_TAG:-}" ]; then
+	N=$(( ${LAST_N:-0} + 1 )) SUFFIX=${LAST_SUFFIX:-sglabs}
+fi
+VERSION="v$MA.$MI.$((PA + 1))-$SUFFIX.$N"
 echo "building $VERSION: release $TAG, upstream $UP_SHA, fork $FORK_SHA"
 
 # --- merge ----------------------------------------------------------------------------------------------
@@ -178,7 +186,7 @@ EOF
 done
 docker exec "$CONTROLLER" sh -c 'rm -rf /app/data/firmware/.incoming'
 
-echo "$TAG $FORK_SHA $N" >"$STATE"
+echo "$TAG $FORK_SHA $N $SUFFIX" >"$STATE"
 status ok "$VERSION offered for$BUILT (release $TAG, upstream $UP_SHA, fork $FORK_SHA)" "$VERSION"
 notify "TECHO5 $VERSION offered" "Built on $TAG with the sglabs changes; offered for$BUILT." normal
 echo "=== done"

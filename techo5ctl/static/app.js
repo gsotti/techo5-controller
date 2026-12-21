@@ -953,8 +953,8 @@ function FirmwarePage() {
         <input id="fw-arch" list="fw-archs" value=${form.arch} onInput=${(e) => setForm({ ...form, arch: e.target.value.trim() })} />
         <datalist id="fw-archs">${archs.map((a) => html`<option value=${a} />`)}</datalist>
         <label for="fw-version">Version</label>
-        <input id="fw-version" placeholder="v1.0.106-sglabs.1" value=${form.version} onInput=${(e) => setForm({ ...form, version: e.target.value.trim() })} />
-        <p class="note">Has to rank above what the devices run, as Home Assistant ranks it: the next patch number with a prerelease of your own, e.g. <code>v1.0.106-sglabs.1</code> on top of v1.0.105.</p>
+        <input id="fw-version" placeholder="v1.0.106-custom.1" value=${form.version} onInput=${(e) => setForm({ ...form, version: e.target.value.trim() })} />
+        <p class="note">Has to rank above what the devices run, as Home Assistant ranks it: the next patch number with a prerelease of your own, e.g. <code>v1.0.106-custom.1</code> on top of v1.0.105.</p>
         <label for="fw-bin">Daemon (echod)</label>
         <input id="fw-bin" type="file" onChange=${(e) => setFiles({ ...files, binary: e.target.files[0] || null })} />
         <label for="fw-rootfs">Root filesystem (.tar.gz, for devices that update by slot: every Echo Dot)</label>

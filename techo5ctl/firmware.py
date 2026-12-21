@@ -19,7 +19,7 @@ nothing the signature does not cover: the manifest names each file's sha256 and 
 CLI, for the first build or a shell on the host:
     python -m techo5ctl.firmware key
     python -m techo5ctl.firmware list
-    python -m techo5ctl.firmware add --arch arm-dot --version v1.0.106-sglabs.1 --binary echod [--rootfs r.tar.gz]
+    python -m techo5ctl.firmware add --arch arm-dot --version v1.0.106-custom.1 --binary echod [--rootfs r.tar.gz]
         [--pack r.pack --index r.idx.gz]
     python -m techo5ctl.firmware remove --arch arm-dot
     python -m techo5ctl.firmware legacy-signature [on|off]
@@ -83,7 +83,7 @@ class Build:
 def check_version(v: str) -> str:
     v = (v or "").strip()
     if not VERSION_RE.match(v):
-        raise FirmwareError("the version has to be vX.Y.Z, optionally -prerelease and _build (e.g. v1.0.106-sglabs.1)")
+        raise FirmwareError("the version has to be vX.Y.Z, optionally -prerelease and _build (e.g. v1.0.106-custom.1)")
     return v
 
 

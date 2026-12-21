@@ -4,7 +4,7 @@
 with its owner, mode and times, is copied as it is.
 
     python3 repack-rootfs.py --base techo5-dot-rootfs-v1.0.105.tar.gz --echod echod-arm-dot \
-        --release "techo5-dot v1.0.106-sglabs.1 (abc1234+sglabs)" --out techo5-dot-rootfs-v1.0.106-sglabs.1.tar.gz
+        --release "techo5-dot v1.0.106-custom.1 (abc1234+sglabs)" --out techo5-dot-rootfs-v1.0.106-custom.1.tar.gz
 
 Check the base against its release's signed manifest first (sha256 in manifest.json's rootfs entry).
 """
