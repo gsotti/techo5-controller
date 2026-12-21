@@ -3,7 +3,9 @@
 A TECHO5 build stamped with this controller's public key and URL (echod internal/update/custom.go) asks
 here for updates before its release channel. Per device architecture (arm-dot, arm-brownie, ...) the
 controller keeps one build: the daemon binary and, for devices that boot from slots, the root
-filesystem. The manifest naming them is made per request, with URLs on the address the device asked
+filesystem, optionally with its per-file pack and index (echod cmd/mkpack). With those, a unit with the
+delta client (Echo Dot 4th and 5th gen) builds the update beside its running slot from the files that
+changed, instead of unpacking the whole tarball, which a store shared with Fire OS has no room for. The manifest naming them is made per request, with URLs on the address the device asked
 on, and signed over CUSTOM_DOMAIN with an ed25519 key that never leaves DATA_DIR/firmware/signing.key.
 
 Builds from before the "custom" name (update.ownerKey/ownerURL) check a signature over
@@ -18,6 +20,7 @@ CLI, for the first build or a shell on the host:
     python -m techo5ctl.firmware key
     python -m techo5ctl.firmware list
     python -m techo5ctl.firmware add --arch arm-dot --version v1.0.106-sglabs.1 --binary echod [--rootfs r.tar.gz]
+        [--pack r.pack --index r.idx.gz]
     python -m techo5ctl.firmware remove --arch arm-dot
     python -m techo5ctl.firmware legacy-signature [on|off]
 """
@@ -53,7 +56,10 @@ ARCH_RE = re.compile(r"^(arm|arm64)(-[a-z0-9]+)?$")
 # The firmware's update.versionPattern: what Home Assistant can rank.
 VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?(_[0-9A-Za-z.-]+)?$")
 ELF_MACHINE = {"arm": 40, "arm64": 183}
-PARTS = ("binary", "rootfs")
+PARTS = ("binary", "rootfs", "pack", "index")
+# echod update.maxDeltaIndex: a device refuses a larger index.
+MAX_INDEX = 4 << 20
+FILE_NAMES = {"binary": "echod-{}", "rootfs": "rootfs-{}.tar.gz", "pack": "files-{}.pack", "index": "files-{}.idx.gz"}
 
 
 class FirmwareError(ValueError):
@@ -103,6 +109,20 @@ def _check_rootfs(path: Path) -> None:
     with open(path, "rb") as f:
         if f.read(2) != b"\x1f\x8b":
             raise FirmwareError("the root filesystem has to be a .tar.gz")
+
+
+def _check_delta(rootfs: Path | None, pack: Path | None, index: Path | None) -> None:
+    if pack is None and index is None:
+        return
+    if pack is None or index is None:
+        raise FirmwareError("a delta needs both the pack and its index")
+    if rootfs is None:
+        raise FirmwareError("a delta goes with the root filesystem it was made from; send that too")
+    with open(index, "rb") as f:
+        if f.read(2) != b"\x1f\x8b":
+            raise FirmwareError("the delta index has to be the .idx.gz mkpack writes")
+    if index.stat().st_size > MAX_INDEX:
+        raise FirmwareError(f"the delta index is larger than {MAX_INDEX >> 20} MB, more than a device reads")
 
 
 def _sha256(path: Path) -> str:
@@ -183,23 +203,27 @@ class Store:
             return None
         return self._arch_dir(arch) / name
 
-    def add(self, arch: str, version: str, binary: Path, rootfs: Path | None = None, notes: str = "") -> Build:
-        """Take a build in, replacing this architecture's. The files are moved, not copied."""
+    def add(self, arch: str, version: str, binary: Path, rootfs: Path | None = None, notes: str = "",
+            pack: Path | None = None, index: Path | None = None) -> Build:
+        """Take a build in, replacing this architecture's. The files are moved, not copied. The pack and
+        index have to be mkpack's for this rootfs, version and arch: a device checks the index names
+        them, and falls back to the tarball when it does not."""
         arch, version = check_arch(arch), check_version(version)
         _check_binary(binary, arch)
         if rootfs is not None:
             _check_rootfs(rootfs)
+        _check_delta(rootfs, pack, index)
         d = self._arch_dir(arch)
         d.mkdir(parents=True, exist_ok=True)
         files = {}
-        for part, src in (("binary", binary), ("rootfs", rootfs)):
+        for part, src in (("binary", binary), ("rootfs", rootfs), ("pack", pack), ("index", index)):
             if src is None:
                 continue
             size = src.stat().st_size
             if size <= 0 or size > MAX_FILE:
                 raise FirmwareError(f"the {part} is {size} bytes")
             sha = _sha256(src)
-            name = (f"echod-{sha[:16]}" if part == "binary" else f"rootfs-{sha[:16]}.tar.gz")
+            name = FILE_NAMES[part].format(sha[:16])
             shutil.move(str(src), d / name)
             os.chmod(d / name, 0o644)
             files[part] = {"name": name, "sha256": sha, "size": size}
@@ -244,6 +268,8 @@ class Store:
              "binaries": {arch: entry("binary")}}
         if "rootfs" in b.files:
             m["rootfs"] = {arch: entry("rootfs")}
+            if "pack" in b.files and "index" in b.files:
+                m["rootfs"][arch]["delta"] = {"index": entry("index"), "pack": entry("pack")}
         return json.dumps(m, separators=(",", ":"), sort_keys=True).encode()
 
 
@@ -265,6 +291,8 @@ def _main(argv: list[str] | None = None) -> int:
     a.add_argument("--version", required=True)
     a.add_argument("--binary", required=True)
     a.add_argument("--rootfs")
+    a.add_argument("--pack", help="the rootfs's per-file pack (mkpack)")
+    a.add_argument("--index", help="the pack's index, .idx.gz (mkpack)")
     a.add_argument("--notes", default="")
     r = sub.add_parser("remove")
     r.add_argument("--arch", required=True)
@@ -280,18 +308,18 @@ def _main(argv: list[str] | None = None) -> int:
     elif args.cmd == "add":
         # Copies first: add() moves what it is given, and the caller's files are theirs.
         tmp = store.dir / ".incoming"
-        bin_ = spool(tmp)
-        shutil.copyfile(args.binary, bin_)
-        rfs = None
-        if args.rootfs:
-            rfs = spool(tmp)
-            shutil.copyfile(args.rootfs, rfs)
+        given = {"binary": args.binary, "rootfs": args.rootfs, "pack": args.pack, "index": args.index}
+        spooled = {}
+        for part, src in given.items():
+            if src:
+                spooled[part] = spool(tmp)
+                shutil.copyfile(src, spooled[part])
         try:
-            b = store.add(args.arch, args.version, bin_, rfs, args.notes)
+            b = store.add(args.arch, args.version, spooled["binary"], spooled.get("rootfs"), args.notes,
+                          spooled.get("pack"), spooled.get("index"))
         except FirmwareError as e:
-            bin_.unlink(missing_ok=True)
-            if rfs:
-                rfs.unlink(missing_ok=True)
+            for path in spooled.values():
+                path.unlink(missing_ok=True)
             print(f"error: {e}")
             return 1
         print(json.dumps(b.public()))

@@ -154,12 +154,26 @@ EOF
 	out="$board-rootfs-$VERSION.tar.gz"
 	pyrun /w/repack-rootfs.py --base "base/$rootfs" --echod "out/echod-$arch" \
 		--release "$board $VERSION ($MERGED+sglabs)" --out "out/$out" || fail "repacking $arch failed"
-	mkdir -p "$DATA/tmp-autobuild" && cp "$W/out/echod-$arch" "$W/out/$out" "$DATA/tmp-autobuild/" && chown -R 10001 "$DATA/tmp-autobuild"
+	# The boards with the delta client (echod deltaBoard) get the per-file pack and index too: their store
+	# is shared with Fire OS and has no room for the tarball beside a second tree, so without them every
+	# update is in place and only fits while the release stays small. Checked with -verify before upload.
+	extra=() delta=()
+	case "$arch" in arm-cannoli | arm-brownie)
+		pack="$board-files-$VERSION.pack" idx="$board-files-$VERSION.idx.gz"
+		gorun -w /w/repo/echod "$GO_IMAGE" go run ./cmd/mkpack -board "$arch" -version "$VERSION" \
+			-rootfs "/w/out/$out" -out-dir /w/out || fail "making the $arch delta pack failed"
+		gorun -w /w/repo/echod "$GO_IMAGE" go run ./cmd/mkpack -verify -board "$arch" -version "$VERSION" \
+			-rootfs "/w/out/$out" -index "/w/out/$idx" -pack "/w/out/$pack" || fail "the $arch delta pack does not rebuild its rootfs"
+		extra=("$W/out/$pack" "$W/out/$idx")
+		delta=(--pack "/app/data/tmp-autobuild/$pack" --index "/app/data/tmp-autobuild/$idx")
+		;;
+	esac
+	mkdir -p "$DATA/tmp-autobuild" && cp "$W/out/echod-$arch" "$W/out/$out" "${extra[@]}" "$DATA/tmp-autobuild/" && chown -R 10001 "$DATA/tmp-autobuild"
 	notes="TECHO5 $REL (upstream $UP_SHA) with the sglabs changes ($FORK_SHA), built $(date -u +%F)."
 	docker exec "$CONTROLLER" python -m techo5ctl.firmware add --arch "$arch" --version "$VERSION" \
-		--binary "/app/data/tmp-autobuild/echod-$arch" --rootfs "/app/data/tmp-autobuild/$out" --notes "$notes" \
+		--binary "/app/data/tmp-autobuild/echod-$arch" --rootfs "/app/data/tmp-autobuild/$out" "${delta[@]}" --notes "$notes" \
 		|| { rm -rf "$DATA/tmp-autobuild"; fail "uploading $arch to the controller failed"; }
-	rm -rf "$DATA/tmp-autobuild" "$W/base/$rootfs" "$W/out/$out"
+	rm -rf "$DATA/tmp-autobuild" "$W/base/$rootfs" "$W/out/$out" "${extra[@]}"
 	BUILT="$BUILT $arch"
 done
 docker exec "$CONTROLLER" sh -c 'rm -rf /app/data/firmware/.incoming'

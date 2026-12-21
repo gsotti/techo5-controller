@@ -883,7 +883,8 @@ async def firmware_list(request):
 
 @routes.post("/api/firmware")
 async def firmware_upload(request):
-    """multipart/form-data: arch, version, notes (optional), binary (file), rootfs (file, optional)."""
+    """multipart/form-data: arch, version, notes (optional), binary (file), rootfs (file, optional),
+    pack and index (files, optional, both or neither: mkpack's for the rootfs)."""
     from .firmware import MAX_FILE, FirmwareError, spool
     store = _fw(request)
     if not (request.content_type or "").startswith("multipart/"):
@@ -892,7 +893,7 @@ async def firmware_upload(request):
     incoming = store.dir / ".incoming"
     try:
         async for part in await request.multipart():
-            if part.name in ("binary", "rootfs"):
+            if part.name in ("binary", "rootfs", "pack", "index"):
                 path = await asyncio.to_thread(spool, incoming)
                 files[part.name] = path
                 size = 0
@@ -910,7 +911,8 @@ async def firmware_upload(request):
             raise fail(400, "no binary")
         try:
             build = await asyncio.to_thread(store.add, fields.get("arch", ""), fields.get("version", ""),
-                                            files["binary"], files.get("rootfs"), fields.get("notes", ""))
+                                            files["binary"], files.get("rootfs"), fields.get("notes", ""),
+                                            files.get("pack"), files.get("index"))
         except FirmwareError as e:
             raise fail(400, str(e))
     finally:

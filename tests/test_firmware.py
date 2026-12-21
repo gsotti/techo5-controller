@@ -157,3 +157,76 @@ def test_legacy_signature_is_for_builds_from_before_the_custom_name(tmp_path):
     s.set_legacy_signature(False)
     s.set_legacy_signature(False)  # off twice is fine
     pub.verify(base64.b64decode(s.sign(m)), CUSTOM_DOMAIN + m)
+
+
+def index_gz(size=300):
+    return b"\x1f\x8b" + bytes(size - 2)
+
+
+def test_a_delta_goes_into_the_rootfs_entry(tmp_path):
+    s = Store(tmp_path)
+    pack, index = b"pack" * 500, index_gz()
+    b = s.add("arm-cannoli", "v1.0.112-sglabs.3", put(tmp_path, "e", elf()), put(tmp_path, "r", rootfs()), "",
+              put(tmp_path, "p", pack), put(tmp_path, "i", index))
+    assert set(b.files) == {"binary", "rootfs", "pack", "index"} and b.public()["pack"]["size"] == len(pack)
+    m = s.manifest("arm-cannoli", "http://c:8790")
+    doc = json.loads(m)
+    delta = doc["rootfs"]["arm-cannoli"]["delta"]
+    assert delta["index"]["size"] == len(index) and delta["pack"]["size"] == len(pack)
+    assert delta["index"]["url"].startswith("http://c:8790/fetch/firmware/arm-cannoli/files-")
+    assert delta["index"]["url"].endswith(".idx.gz") and delta["pack"]["url"].endswith(".pack")
+    for e in delta.values():
+        name = e["url"].rsplit("/", 1)[1]
+        assert s.file_path("arm-cannoli", name).read_bytes() in (pack, index)
+    verify(s.public_key(), m, s.sign(m))
+
+    # The next build without one drops it, files and all.
+    s.add("arm-cannoli", "v1.0.112-sglabs.4", put(tmp_path, "e2", elf(size=5000)), put(tmp_path, "r2", rootfs()))
+    assert "delta" not in json.loads(s.manifest("arm-cannoli", "http://c"))["rootfs"]["arm-cannoli"]
+    assert len(list((tmp_path / "firmware" / "arm-cannoli").iterdir())) == 3
+
+
+@pytest.mark.parametrize("parts,msg", [
+    ({"pack": b"p"}, "both"),
+    ({"index": index_gz()}, "both"),
+    ({"pack": b"p", "index": index_gz(), "rootfs": None}, "root filesystem"),
+    ({"pack": b"p", "index": b"not gzip"}, "idx.gz"),
+    ({"pack": b"p", "index": index_gz(firmware.MAX_INDEX + 1)}, "larger"),
+])
+def test_a_delta_is_refused_when_a_device_could_not_use_it(tmp_path, parts, msg):
+    parts = {"rootfs": rootfs(), **parts}
+    files = {k: (put(tmp_path, k, v) if v is not None else None) for k, v in parts.items()}
+    with pytest.raises(FirmwareError, match=msg):
+        Store(tmp_path).add("arm-cannoli", "v1.0.112", put(tmp_path, "e", elf()), files["rootfs"], "",
+                            files.get("pack"), files.get("index"))
+    assert Store(tmp_path).get("arm-cannoli") is None
+
+
+@pytest.mark.asyncio
+async def test_firmware_upload_with_a_delta(env):  # noqa: F811
+    c, *_ = env
+    form = FormData()
+    form.add_field("arch", "arm-cannoli")
+    form.add_field("version", "v1.0.112-sglabs.3")
+    form.add_field("binary", elf(), filename="echod")
+    form.add_field("rootfs", rootfs(), filename="r.tar.gz")
+    form.add_field("pack", b"pack" * 10, filename="r.pack")
+    form.add_field("index", index_gz(), filename="r.idx.gz")
+    r = await c.post("/api/firmware", data=form)
+    assert r.status == 200, await r.text()
+    assert (await r.json())["pack"]["size"] == 40
+    m = json.loads(await (await c.get("/fetch/firmware/arm-cannoli/manifest.json")).read())
+    url = m["rootfs"]["arm-cannoli"]["delta"]["pack"]["url"]
+    assert await (await c.get("/" + url.split("://", 1)[1].split("/", 1)[1])).read() == b"pack" * 10
+    assert not any((c.app["firmware"].dir / ".incoming").iterdir())
+
+
+def test_cli_takes_a_delta(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    args = ["add", "--arch", "arm-cannoli", "--version", "v1.0.112-sglabs.3", "--binary", str(put(tmp_path, "e", elf())),
+            "--rootfs", str(put(tmp_path, "r", rootfs()))]
+    assert firmware._main(args + ["--pack", str(put(tmp_path, "p", b"p"))]) == 1
+    assert "both" in capsys.readouterr().out
+    assert not any((tmp_path / "firmware" / ".incoming").iterdir())
+    assert firmware._main(args + ["--pack", str(put(tmp_path, "p", b"p")), "--index", str(put(tmp_path, "i", index_gz()))]) == 0
+    assert set(json.loads(capsys.readouterr().out)) >= {"pack", "index"}

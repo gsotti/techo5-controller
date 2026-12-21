@@ -900,7 +900,7 @@ function AuditPage() {
 function FirmwarePage() {
   const [data, setData] = useState(null);
   const [form, setForm] = useState({ arch: 'arm-dot', version: '', notes: '' });
-  const [files, setFiles] = useState({ binary: null, rootfs: null });
+  const [files, setFiles] = useState({ binary: null, rootfs: null, pack: null, index: null });
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => api('GET', 'api/firmware').then(setData).catch(fail), []);
   useEffect(() => { load(); }, [load]);
@@ -916,10 +916,10 @@ function FirmwarePage() {
       const f = new FormData();
       Object.entries(form).forEach(([k, v]) => f.append(k, v));
       f.append('binary', files.binary);
-      if (files.rootfs) f.append('rootfs', files.rootfs);
+      ['rootfs', 'pack', 'index'].forEach((k) => files[k] && f.append(k, files[k]));
       const b = await upload('api/firmware', f);
       toast(`${b.version} offered to ${b.arch}`);
-      setFiles({ binary: null, rootfs: null });
+      setFiles({ binary: null, rootfs: null, pack: null, index: null });
       load();
     } catch (ex) { fail(ex); }
     setBusy(false);
@@ -943,7 +943,7 @@ function FirmwarePage() {
       <div class="tblwrap"><table class="tbl"><thead><tr><th>Architecture</th><th>Build</th><th>Devices</th><th></th></tr></thead><tbody>
       ${archs.map((a) => { const b = data.builds.find((x) => x.arch === a); const devs = data.devices[a] || [];
         return html`<tr key=${a}><td><code>${a}</code></td>
-          <td>${b ? html`<b>${b.version}</b><br /><span class="muted">${mb(b.binary.size)} daemon${b.rootfs ? ` · ${mb(b.rootfs.size)} root filesystem` : ''} · ${new Date(b.uploaded_at * 1000).toLocaleString()}</span>` : html`<span class="muted">none: the release channel</span>`}</td>
+          <td>${b ? html`<b>${b.version}</b><br /><span class="muted">${mb(b.binary.size)} daemon${b.rootfs ? ` · ${mb(b.rootfs.size)} root filesystem` : ''}${b.pack ? ' · delta' : ''} · ${new Date(b.uploaded_at * 1000).toLocaleString()}</span>` : html`<span class="muted">none: the release channel</span>`}</td>
           <td>${devs.length ? devs.map((d) => html`<div key=${d.id}>${d.name} <span class=${cls('muted', b && d.version === b.version && 'ok')}>${d.version || ''}${b && d.version === b.version ? ' ✓' : ''}</span></div>`) : html`<span class="muted">–</span>`}</td>
           <td>${b && html`<button class="btn danger" type="button" onClick=${() => remove(a)}>Remove</button>`}</td></tr>`; })}
       ${archs.length === 0 && html`<tr><td colspan="4" class="muted pad">No devices and no builds yet.</td></tr>`}</tbody></table></div></fieldset>
@@ -959,6 +959,10 @@ function FirmwarePage() {
         <input id="fw-bin" type="file" onChange=${(e) => setFiles({ ...files, binary: e.target.files[0] || null })} />
         <label for="fw-rootfs">Root filesystem (.tar.gz, for devices that update by slot: every Echo Dot)</label>
         <input id="fw-rootfs" type="file" accept=".gz,.tgz,application/gzip" onChange=${(e) => setFiles({ ...files, rootfs: e.target.files[0] || null })} />
+        <label for="fw-pack">Delta pack and index (optional, both: <code>mkpack</code>'s .pack and .idx.gz for this root filesystem)</label>
+        <input id="fw-pack" type="file" accept=".pack" onChange=${(e) => setFiles({ ...files, pack: e.target.files[0] || null })} />
+        <input id="fw-index" type="file" accept=".gz" aria-label="Delta index" onChange=${(e) => setFiles({ ...files, index: e.target.files[0] || null })} />
+        <p class="note">With them, an Echo Dot 4th or 5th gen downloads only the files that changed and keeps its running slot to go back to, where the store has no room for the whole tarball.</p>
         <label for="fw-notes">Notes (shown on Home Assistant's update card)</label>
         <textarea id="fw-notes" rows="3" value=${form.notes} onInput=${(e) => setForm({ ...form, notes: e.target.value })}></textarea>
         <p><button class="btn primary" disabled=${busy || !files.binary || !form.version || !form.arch}>${busy ? 'Uploading…' : 'Upload and offer'}</button></p>
