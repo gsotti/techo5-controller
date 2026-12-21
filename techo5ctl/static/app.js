@@ -932,7 +932,7 @@ function FirmwarePage() {
   if (!data) return html`<${PageHead} title="Firmware" /><p class="muted">Loading…</p>`;
   return html`<${PageHead} title="Firmware" sub="Builds of your own, signed by this controller and offered to its devices before their release channel." />
     <fieldset><legend>Signing key</legend>
-      <p class="note">A device takes builds from here only if its firmware was built with this public key and this controller's address (<code>update.ownerKey</code>, <code>update.ownerURL</code>). The private half stays in the controller's data folder.</p>
+      <p class="note">A device takes builds from here only if its firmware was built with this public key and this controller's address (<code>update.customKey</code>, <code>update.customURL</code>). The private half stays in the controller's data folder.</p>
       <p><code class="wrapcode">${data.public_key}</code> <button class="btn" type="button" onClick=${copy}>Copy</button></p></fieldset>
     <fieldset><legend>Automatic builds</legend>
       ${data.autobuild ? html`<p><span class=${data.autobuild.result === 'ok' ? 'ok' : 'bad'}>${data.autobuild.result === 'ok' ? '✓' : '✗'}</span> ${data.autobuild.message}</p>

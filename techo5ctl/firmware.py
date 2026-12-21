@@ -1,10 +1,15 @@
 """Firmware the controller offers its devices: builds the owner made, signed with the controller's own key.
 
-A TECHO5 build stamped with this controller's public key and URL (echod internal/update/owner.go) asks
+A TECHO5 build stamped with this controller's public key and URL (echod internal/update/custom.go) asks
 here for updates before its release channel. Per device architecture (arm-dot, arm-brownie, ...) the
 controller keeps one build: the daemon binary and, for devices that boot from slots, the root
 filesystem. The manifest naming them is made per request, with URLs on the address the device asked
-on, and signed over OWNER_DOMAIN with an ed25519 key that never leaves DATA_DIR/firmware/signing.key.
+on, and signed over CUSTOM_DOMAIN with an ed25519 key that never leaves DATA_DIR/firmware/signing.key.
+
+Builds from before the "custom" name (update.ownerKey/ownerURL) check a signature over
+LEGACY_OWNER_DOMAIN instead. While any device still runs one, turn on the legacy signature
+(`legacy-signature on`, a marker file beside the key) and offer it a build that accepts both; once every
+device runs that, turn it off.
 
 The files are served without a session (a device has none). That is safe because a device installs
 nothing the signature does not cover: the manifest names each file's sha256 and size.
@@ -14,6 +19,7 @@ CLI, for the first build or a shell on the host:
     python -m techo5ctl.firmware list
     python -m techo5ctl.firmware add --arch arm-dot --version v1.0.106-sglabs.1 --binary echod [--rootfs r.tar.gz]
     python -m techo5ctl.firmware remove --arch arm-dot
+    python -m techo5ctl.firmware legacy-signature [on|off]
 """
 from __future__ import annotations
 
@@ -32,7 +38,9 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-OWNER_DOMAIN = b"TECHO5 owner manifest v1\n"
+CUSTOM_DOMAIN = b"TECHO5 custom manifest v1\n"
+LEGACY_OWNER_DOMAIN = b"TECHO5 owner manifest v1\n"
+LEGACY_MARKER = "legacy-owner-signature"
 FETCH_PATH = "/fetch/firmware"
 MAX_FILE = 256 << 20
 
@@ -130,13 +138,26 @@ class Store:
             return self._key
 
     def public_key(self) -> str:
-        """Base64 of the raw 32-byte public key: what a build is stamped with (update.ownerKey)."""
+        """Base64 of the raw 32-byte public key: what a build is stamped with (update.customKey)."""
         raw = self._signing_key().public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
         return base64.b64encode(raw).decode()
 
+    def legacy_signature(self) -> bool:
+        """Whether manifests are signed over LEGACY_OWNER_DOMAIN, for builds from before the rename."""
+        return (self.dir / LEGACY_MARKER).exists()
+
+    def set_legacy_signature(self, on: bool) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        marker = self.dir / LEGACY_MARKER
+        if on:
+            marker.touch()
+        else:
+            marker.unlink(missing_ok=True)
+
     def sign(self, manifest: bytes) -> str:
-        """The .sig file's contents: base64 of the signature over OWNER_DOMAIN and the manifest."""
-        return base64.b64encode(self._signing_key().sign(OWNER_DOMAIN + manifest)).decode() + "\n"
+        """The .sig file's contents: base64 of the signature over the domain and the manifest."""
+        domain = LEGACY_OWNER_DOMAIN if self.legacy_signature() else CUSTOM_DOMAIN
+        return base64.b64encode(self._signing_key().sign(domain + manifest)).decode() + "\n"
 
     # --- builds -----------------------------------------------------------------------------------
     def _arch_dir(self, arch: str) -> Path:
@@ -247,6 +268,8 @@ def _main(argv: list[str] | None = None) -> int:
     a.add_argument("--notes", default="")
     r = sub.add_parser("remove")
     r.add_argument("--arch", required=True)
+    lg = sub.add_parser("legacy-signature", help="sign for builds from before the custom name (on/off)")
+    lg.add_argument("state", nargs="?", choices=["on", "off"])
     args = p.parse_args(argv)
     store = Store(os.environ.get("DATA_DIR", "/app/data"))
     if args.cmd == "key":
@@ -274,6 +297,10 @@ def _main(argv: list[str] | None = None) -> int:
         print(json.dumps(b.public()))
     elif args.cmd == "remove":
         print("removed" if store.remove(args.arch) else "nothing to remove")
+    elif args.cmd == "legacy-signature":
+        if args.state:
+            store.set_legacy_signature(args.state == "on")
+        print("on" if store.legacy_signature() else "off")
     return 0
 
 

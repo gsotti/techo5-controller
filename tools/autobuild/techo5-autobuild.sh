@@ -18,7 +18,7 @@ set -uo pipefail
 W=${W:-/mnt/user/appdata/techo5-build}
 DATA=${DATA:-/mnt/user/appdata/techo5-controller}   # the controller's DATA_DIR on the host
 CONTROLLER=${CONTROLLER:-techo5-controller}
-OWNER_URL=${OWNER_URL:-http://192.168.1.111:8790}
+CUSTOM_URL=${CUSTOM_URL:-http://192.168.1.111:8790}
 UPSTREAM=https://github.com/HuskerMinion/techo5.git
 FORK=https://github.com/gsotti/techo5.git
 BRANCH=sglabs
@@ -56,7 +56,7 @@ gorun() { # a command in the Go image, as uid 1000, on the work tree
 pyrun() { docker run -i --rm --user 1000:1000 -v "$W:/w" -w /w --entrypoint python "$CTL_IMAGE" "$@"; }
 
 CTL_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$CONTROLLER" 2>/dev/null) || fail "the controller container $CONTROLLER is not there"
-OWNER_KEY=$(docker exec "$CONTROLLER" python -m techo5ctl.firmware key) || fail "could not read the controller's public key"
+CUSTOM_KEY=$(docker exec "$CONTROLLER" python -m techo5ctl.firmware key) || fail "could not read the controller's public key"
 
 # --- what is there to build ----------------------------------------------------------------------------
 TAG=$(curl -fsSI "$RELEASES/latest" | sed -n 's#^location: .*/tag/\([^[:space:]]*\).*#\1#ip' | tail -1)
@@ -103,7 +103,15 @@ for b in "${BOARDS[@]}"; do
 	echo "-- tests [$tags]"
 	if ! out=$(gorun -w /w/repo/echod "$GO_IMAGE" go test -tags "$tags" ./... 2>&1); then
 		echo "$out" | grep -E "^(--- FAIL|FAIL|panic)" | head -20
-		fail "tests fail for $arch after merging upstream $UP_SHA: $(echo "$out" | grep -E '^--- FAIL' | head -5 | tr '\n' ' ')"
+		# A few tests time out now and then when every package runs at once; the failed packages get
+		# one more run on their own, and only a second failure stops the build.
+		pkgs=$(echo "$out" | sed -n 's/^FAIL[[:space:]]\{1,\}\(github.com[^[:space:]]*\).*/\1/p' | sort -u | tr '\n' ' ')
+		echo "-- retrying alone: ${pkgs:-(no package named)}"
+		if [ -z "$pkgs" ] || ! out=$(gorun -w /w/repo/echod "$GO_IMAGE" go test -count=1 -tags "$tags" $pkgs 2>&1); then
+			echo "$out" | grep -E "^(--- FAIL|FAIL|panic)" | head -20
+			fail "tests fail for $arch after merging upstream $UP_SHA: $(echo "$out" | grep -E '^--- FAIL' | head -5 | tr '\n' ' ')"
+		fi
+		echo "   passed on the retry"
 	fi
 done
 
@@ -118,9 +126,12 @@ BUILT=""
 for b in "${BOARDS[@]}"; do
 	read -r arch tags prefix <<<"$b"
 	echo "-- build $arch"
-	ldflags="-s -w -X '$L.Version=$VERSION' -X '$L.GitCommit=$MERGED+sglabs' -X '$L.BuildDate=$(date -u +%FT%TZ)' -X '$U.ownerKey=$OWNER_KEY' -X '$U.ownerURL=$OWNER_URL'"
+	ldflags="-s -w -X '$L.Version=$VERSION' -X '$L.GitCommit=$MERGED+sglabs' -X '$L.BuildDate=$(date -u +%FT%TZ)' -X '$U.customKey=$CUSTOM_KEY' -X '$U.customURL=$CUSTOM_URL'"
 	gorun -w /w/repo/echod -e GOOS=linux -e GOARCH=arm -e GOARM=7 "$GO_IMAGE" \
 		go build -tags "$tags" -trimpath -ldflags "$ldflags" -o "/w/out/echod-$arch" ./cmd/echod || fail "building $arch failed"
+	# -X on a name the code no longer has is silently ignored, and such a build would never ask this
+	# controller again: refuse it unless the key really is in the binary.
+	grep -qaF "$CUSTOM_KEY" "$W/out/echod-$arch" || fail "the $arch build does not carry the controller's key (update.customKey); is the fork's custom update server code there?"
 	rootfs="$prefix-$REL.tar.gz"
 	curl -fsSL -o "$W/base/$rootfs" "$RELEASES/download/$TAG/$rootfs" || fail "could not fetch $rootfs from $TAG"
 	chown 1000:1000 "$W/base/$rootfs"

@@ -6,7 +6,7 @@ from aiohttp import FormData
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from techo5ctl import firmware
-from techo5ctl.firmware import OWNER_DOMAIN, FirmwareError, Store
+from techo5ctl.firmware import CUSTOM_DOMAIN, LEGACY_OWNER_DOMAIN, FirmwareError, Store
 from tests.helpers_core import add_device
 from tests.test_api import env  # noqa: F401  (fixture)
 
@@ -23,7 +23,7 @@ def rootfs():
 
 def verify(pub_b64, manifest, sig):
     Ed25519PublicKey.from_public_bytes(base64.b64decode(pub_b64)).verify(
-        base64.b64decode(sig.strip()), OWNER_DOMAIN + manifest)
+        base64.b64decode(sig.strip()), CUSTOM_DOMAIN + manifest)
 
 
 def put(tmp_path, name, data):
@@ -138,3 +138,22 @@ def test_cli(tmp_path, monkeypatch, capsys):
     assert firmware._main(["add", "--arch", "arm-dot", "--version", "v1.0.106-sglabs.1", "--binary", str(src)]) == 0
     assert src.exists()  # copied, not moved
     assert json.loads(capsys.readouterr().out)["version"] == "v1.0.106-sglabs.1"
+
+
+def test_legacy_signature_is_for_builds_from_before_the_custom_name(tmp_path):
+    s = Store(tmp_path)
+    pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(s.public_key()))
+    s.add("arm-dot", "v1.0.106-sglabs.1", put(tmp_path, "e", elf()))
+    m = s.manifest("arm-dot", "http://c")
+    assert not s.legacy_signature()
+    pub.verify(base64.b64decode(s.sign(m)), CUSTOM_DOMAIN + m)
+
+    s.set_legacy_signature(True)
+    assert Store(tmp_path).legacy_signature()  # kept on disk, so the CLI and the app agree
+    pub.verify(base64.b64decode(s.sign(m)), LEGACY_OWNER_DOMAIN + m)
+    with pytest.raises(Exception):
+        pub.verify(base64.b64decode(s.sign(m)), CUSTOM_DOMAIN + m)
+
+    s.set_legacy_signature(False)
+    s.set_legacy_signature(False)  # off twice is fine
+    pub.verify(base64.b64decode(s.sign(m)), CUSTOM_DOMAIN + m)
