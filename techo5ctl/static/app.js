@@ -753,16 +753,16 @@ function DevicesPage() {
   return html`<${PageHead} title="Devices" sub=${`${known.length} managed, ${pending.length} pending`}><${ManualAdd} /></${PageHead}>
     ${pending.length ? html`<fieldset><legend>Waiting for adoption</legend>
       ${pending.map((d) => html`<div class="pend-row" key=${d.id}><div><b>${d.name}</b> <code>${d.ip}</code> ${d.mac && html`<code class="muted">${d.mac}</code>`}</div><${AdoptForm} device=${d} imports=${imports} /></div>`)}</fieldset>` : ''}
-    <div class="tblwrap"><table class="tbl"><thead><tr><th></th><th>Name</th><th>Model</th><th>Version</th><th>IP</th><th>Group</th><th>Drift</th><th>Seen</th><th></th></tr></thead>
+    <div class="tblwrap"><table class="tbl devtbl"><thead><tr><th></th><th>Name</th><th>Model</th><th>Version</th><th>IP</th><th>Group</th><th>Drift</th><th>Seen</th><th></th></tr></thead>
       <tbody>${known.map((d) => html`<tr key=${d.id}>
-        <td><${Dot} on=${d.online} /></td>
-        <td><a href=${href('device', d.id)}><b>${d.name}</b></a></td>
-        <td>${d.model ? html`<a href=${href('model', d.model)}>${d.model}</a>` : '–'}</td>
-        <td><code>${d.version || '–'}</code></td><td><code>${d.ip || '–'}</code></td>
-        <td><${GroupSelect} value=${d.group_id} onChange=${(g) => assign(d, g)} /></td>
-        <td>${d.drift_count ? html`<span class="pill drift">${d.drift_count}</span>` : html`<span class="muted">0</span>`}</td>
-        <td class="muted">${d.online ? 'now' : ago(d.last_seen)}</td>
-        <td><button class="link" onClick=${() => forget(d)}>Forget</button></td></tr>`)}
+        <td class="dv-dot"><${Dot} on=${d.online} /></td>
+        <td class="dv-name"><a href=${href('device', d.id)}><b>${d.name}</b></a></td>
+        <td class="dv-model">${d.model ? html`<a href=${href('model', d.model)}>${d.model}</a>` : '–'}</td>
+        <td class="dv-ver"><code>${d.version || '–'}</code></td><td class="dv-ip"><code>${d.ip || '–'}</code></td>
+        <td class="dv-group"><${GroupSelect} value=${d.group_id} onChange=${(g) => assign(d, g)} /></td>
+        <td class="dv-drift">${d.drift_count ? html`<span class="pill drift">${d.drift_count}</span>` : html`<span class="muted">0</span>`}</td>
+        <td class="dv-seen muted">${d.online ? 'now' : ago(d.last_seen)}</td>
+        <td class="dv-act"><button class="link" onClick=${() => forget(d)}>Forget</button></td></tr>`)}
         ${known.length === 0 && html`<tr><td colspan="9" class="muted pad">No devices yet. Adopt a discovered one or add by host.</td></tr>`}</tbody></table></div>`;
 }
 

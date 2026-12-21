@@ -238,3 +238,24 @@ details.card>summary .sum .pill{margin-right:.4rem}
 .levels .lvl.on{background:var(--accent);color:#fff}
 .lvltag{font-size:.68rem;letter-spacing:.04em;text-transform:uppercase;color:var(--dimtext);border:1px solid var(--line);border-radius:4px;padding:0 .3rem;margin-left:.4rem;vertical-align:middle}
 .wrapcode{word-break:break-all}
+
+/* phones: a compact header, the tabs on two rows rather than scrolled off, the device table as cards */
+@media (max-width:44rem){
+ .wrap{padding-top:1rem}
+ .top{flex-direction:row;align-items:center;flex-wrap:wrap;gap:.3rem 1rem;margin-bottom:.6rem}
+ .top h1{font-size:1.2rem} .top p.sub{margin:0;font-size:.85rem}
+ .top .who{gap:.6rem;font-size:.85rem} .top .who button{min-height:2rem;padding:.2rem .8rem}
+ nav.rail{flex-wrap:wrap;overflow-x:visible;gap:.2rem}
+ nav.rail a{padding:.4rem .65rem;font-size:.92rem}
+ table.devtbl,table.devtbl tbody{display:block} table.devtbl thead{display:none}
+ .devtbl tr{display:grid;grid-template-columns:.8rem auto auto 1fr auto;align-items:center;gap:.3rem .6rem;
+  grid-template-areas:"dot name name drift seen" ". model ver ip ip" ". group group group act";
+  padding:.7rem .1rem;border-bottom:1px solid var(--line)}
+ .devtbl tr:has(td[colspan]){display:block}
+ .devtbl td{border:0;padding:0}
+ .dv-dot{grid-area:dot} .dv-name{grid-area:name} .dv-drift{grid-area:drift;justify-self:end} .dv-seen{grid-area:seen}
+ .dv-model{grid-area:model} .dv-ver{grid-area:ver} .dv-ip{grid-area:ip}
+ .dv-model,.dv-ver,.dv-ip{font-size:.85rem;color:var(--dimtext)} .dv-model a{color:var(--dimtext)}
+ .dv-group{grid-area:group} .dv-group select{max-width:100%} .dv-act{grid-area:act}
+ .dv-drift:has(.muted){display:none} .dv-drift::before{content:"drift ";font-size:.8rem;color:var(--dimtext)}
+}
