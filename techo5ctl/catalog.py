@@ -57,12 +57,29 @@ def validate(meta: dict, value) -> tuple[bool, str]:
     return False, f"kind {kind!r} is not a setting"
 
 
+def merged_meta(per_model: dict[str, dict]) -> dict:
+    """One meta for a key several models have: the first model's, with a select's options joined over
+    all models (first model's order, then each other model's new options). A select's options differ
+    per model when they are the device's own (wake words sent to some devices only), and a value valid
+    on any model is accepted for a scope (scopes.validate_for_scope), so every option is offered."""
+    models = sorted(per_model)
+    meta = dict(per_model[models[0]])
+    if meta.get("kind") == "select":
+        opts: list = []
+        for m in models:
+            if per_model[m].get("kind") == "select":
+                opts += [o for o in per_model[m].get("options") or [] if o not in opts]
+        meta["options"] = opts
+    return meta
+
+
 def catalog_for_api(db, model: str | None = None) -> list[dict]:
-    """Settings only (buttons are actions). One row per key; meta from the first model, `models` lists all."""
+    """Settings only (buttons are actions). One row per key; meta merged over the models (merged_meta),
+    `models` lists all."""
     out = []
     for key, per_model in sorted(db.catalog(model).items()):
         models = sorted(per_model)
-        meta = per_model[models[0]]
+        meta = merged_meta(per_model)
         if meta.get("kind") not in SETTING_KINDS:
             continue
         meta = annotate(key, meta)

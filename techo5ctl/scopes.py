@@ -1,7 +1,7 @@
 """Scope resolution: fleet -> model -> group chain (root..leaf) -> device. Most specific wins per key."""
 from __future__ import annotations
 
-from .catalog import SETTING_KINDS, validate
+from .catalog import SETTING_KINDS, merged_meta, validate
 from .levels import annotate
 from .sections import is_protected
 
@@ -136,10 +136,13 @@ def scope_view(db, scope_type: str, scope_id: str) -> list[dict]:
         if dev is not None and dev.get("model") and per_model and dev["model"] not in per_model:
             continue  # this device does not have the key
         models = sorted(per_model)
-        pick = dev["model"] if dev and dev.get("model") in per_model else (models[0] if models else None)
+        if dev is not None and dev.get("model") in per_model:
+            meta = per_model[dev["model"]]
+        else:
+            meta = merged_meta(per_model) if per_model else None
         iv, src = inherited.get(key, (None, None))
         rows.append({
-            "key": key, "meta": annotate(key, per_model.get(pick)) if pick else None, "models": models,
+            "key": key, "meta": annotate(key, meta) if meta else None, "models": models,
             "protected": is_protected(key), "value": own.get(key), "is_set": key in own,
             "inherited_value": iv, "inherited_from": src,
             "overridden_below": below.get(key, []),

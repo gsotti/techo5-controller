@@ -132,3 +132,7 @@ def test_scope_view(db):
     assert r["overridden_below"] == [{"value": 20, "group_id": g}] or \
         {o.get("group_id") for o in r["overridden_below"]} >= {g}
     assert row(model, "wake_word")["meta"]["options"] == ["okay_nabu"]
+    # fleet and groups offer every model's options, not only those of the first model (biscuit)
+    assert row(fleet, "wake_word")["meta"]["options"] == ["okay_nabu", "hey_jarvis"]
+    assert row(grp, "wake_word")["meta"]["options"] == ["okay_nabu", "hey_jarvis"]
+    assert row(scopes.scope_view(db, "device", "d1"), "wake_word")["meta"]["options"] == ["okay_nabu", "hey_jarvis"]
