@@ -1,0 +1,42 @@
+#!/command/with-contenv bash
+set -euo pipefail
+cd /app
+
+option() { jq -r --arg key "$1" '.[$key] // empty' /data/options.json; }
+as_postgres() { s6-setuidgid postgres psql -h /run/postgresql -d postgres -v ON_ERROR_STOP=1 -qtA "$@"; }
+
+for ((i = 0; ; i++)); do
+    s6-setuidgid postgres "${PG_BIN}/pg_isready" -q -h /run/postgresql && break
+    if ((i >= 60)); then echo "ERROR: the database did not start" >&2; exit 1; fi
+    sleep 1
+done
+
+if [[ -z "$(as_postgres -c "SELECT 1 FROM pg_roles WHERE rolname='techo5'")" ]]; then
+    as_postgres -c "CREATE ROLE techo5 LOGIN"
+fi
+if [[ -z "$(as_postgres -c "SELECT 1 FROM pg_database WHERE datname='techo5ctl'")" ]]; then
+    as_postgres -c "CREATE DATABASE techo5ctl OWNER techo5"
+fi
+
+export DATA_DIR=/data/techo5 HOME=/app WEB_PORT=8790
+# Unix socket with peer authentication: no password.
+export POSTGRES_HOST=/run/postgresql POSTGRES_DB=techo5ctl POSTGRES_USER=techo5
+# The sidebar page (ingress) shows the dashboard in a frame from Home Assistant's own origin.
+export FRAME_ANCESTORS="'self'"
+
+LOG_LEVEL=$(option log_level)
+export LOG_LEVEL=${LOG_LEVEL:-info}
+MDNS_INTERFACES=$(option mdns_interfaces)
+DEVICE_URL=$(option device_url)
+export MDNS_INTERFACES DEVICE_URL
+
+export DISCOVERY=0
+if [[ "$(option discovery)" == "true" ]]; then DISCOVERY=1; fi
+
+if [[ "$(option import_ha_keys)" == "true" ]]; then
+    export HA_STORAGE=/homeassistant/.storage
+    s6-setuidgid techo5 test -r "${HA_STORAGE}/core.config_entries" \
+        || echo "WARNING: cannot read Home Assistant's ESPHome keys; paste them in by hand instead" >&2
+fi
+
+exec s6-setuidgid techo5 /app/venv/bin/python -m techo5ctl

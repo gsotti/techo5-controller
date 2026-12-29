@@ -33,12 +33,20 @@ Without Docker: `pip install -r requirements.txt`, point the `POSTGRES_*` variab
 |---|---|
 | `WEB_PORT` | dashboard port (8790) |
 | `POSTGRES_HOST`, `POSTGRES_PORT` | database server (`127.0.0.1`, `5432`) |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | database, and the login compose creates it with |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | database, and the login compose creates it with (no password needed when `POSTGRES_HOST` is a socket directory) |
 | `POSTGRES_SSLMODE` | optional, for a Postgres elsewhere (`require`, `verify-full`, ...) |
 | `ADMIN_PASSWORD` | optional: creates user `admin` with it on first start instead of the setup page |
 | `HA_STORAGE` | path to Home Assistant's `.storage` (mounted), to import device PSKs |
+| `FRAME_ANCESTORS` | who may show the dashboard in a frame: `'none'` (default), `'self'` (the HA app) or origins |
 | `DISCOVERY` | `1` browses `_esphomelib._tcp` for TECHO5 devices |
 | `LOG_LEVEL` | `INFO`, `DEBUG`, ... |
+
+### Home Assistant app
+
+On Home Assistant OS the controller can also run as a Home Assistant app, with the dashboard in the
+sidebar and its own PostgreSQL inside the app: add this repository's URL under **Settings → Apps → App
+store → ⋮ → Repositories** and install **TECHO5 Controller**. See
+[docs/home-assistant-app.md](docs/home-assistant-app.md).
 
 ## Adopt devices
 

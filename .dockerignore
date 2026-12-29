@@ -13,3 +13,5 @@ requirements-dev.txt
 .github
 .editorconfig
 pgdata
+techo5_controller
+repository.yaml

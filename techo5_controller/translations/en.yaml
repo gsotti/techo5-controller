@@ -1,0 +1,16 @@
+configuration:
+  discovery:
+    name: Find devices automatically
+    description: Look for TECHO5 devices on the network using mDNS. This only sees Home Assistant's own network, not other VLANs.
+  import_ha_keys:
+    name: Import keys from Home Assistant
+    description: Let the controller read the encryption keys of devices already added to the ESPHome integration.
+  log_level:
+    name: Log level
+    description: How much detail to write to the log.
+  mdns_interfaces:
+    name: mDNS interfaces
+    description: Optional. Comma-separated IP addresses of this Home Assistant machine to search on, for example to skip a VPN.
+  device_url:
+    name: Address for devices
+    description: Optional. The address devices use to download wake words, such as http://192.168.1.10:8790. Leave empty to work it out automatically.

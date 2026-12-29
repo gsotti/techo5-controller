@@ -31,6 +31,8 @@ techo5ctl/            Python 3.12, aiohttp, aioesphomeapi, zeroconf, psycopg 3 (
   static/             dashboard, no build step (see below)
 tests/                pytest; tests/e2e/run.sh runs the app against simulated devices
 tools/fakedevice/     Go simulator of TECHO5 devices (real entity lists in fixtures/)
+techo5_controller/    Home Assistant app (repository.yaml at the top), builds a pinned commit from GitHub;
+                      see docs/home-assistant-app.md. Docker Compose stays the main way to run it.
 ```
 
 ## Commands

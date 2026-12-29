@@ -1047,7 +1047,25 @@ def _static_routes(app: web.Application, static_dir: Path) -> None:
         app.router.add_static("/", static_dir, follow_symlinks=False)
 
 
-def _csp(static_dir: Path) -> str:
+_FRAME_SOURCE = re.compile(r"'none'|'self'|https?://[A-Za-z0-9.\-\[\]:*]+")
+
+
+def frame_headers(frame_ancestors: str | None) -> tuple[str, str | None]:
+    """FRAME_ANCESTORS -> (CSP frame-ancestors value, X-Frame-Options or None).
+
+    Default 'none': the dashboard is never shown in a frame. The Home Assistant app sets 'self', since
+    its sidebar page (ingress) frames the dashboard from the same origin. Anything else is a list of
+    origins; X-Frame-Options cannot express that and is left out (browsers prefer the CSP anyway).
+    """
+    value = " ".join((frame_ancestors or "").split()) or "'none'"
+    sources = value.split(" ")
+    if not all(_FRAME_SOURCE.fullmatch(s) for s in sources) or (len(sources) > 1 and "'none'" in sources):
+        raise ValueError(f"FRAME_ANCESTORS: not a frame-ancestors source list: {value!r}")
+    xfo = {"'none'": "DENY", "'self'": "SAMEORIGIN"}.get(value)
+    return value, xfo
+
+
+def _csp(static_dir: Path, frame_ancestors: str = "'none'") -> str:
     """Strict CSP; the one inline script (the import map) is allowed by its hash."""
     script = ["'self'"]
     try:
@@ -1058,11 +1076,13 @@ def _csp(static_dir: Path) -> str:
     except OSError:
         pass
     return ("default-src 'self'; script-src " + " ".join(script) + "; style-src 'self'; img-src 'self' data:; "
-            "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+            "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+            f"frame-ancestors {frame_ancestors}")
 
 
 def build_app(db, mgr=None, reconcile=None, *, version: str = "dev", ha_storage: str | None = None,
-              static_dir: Path | None = None, web_port: int = 8790, data_dir: str | Path | None = None) -> web.Application:
+              static_dir: Path | None = None, web_port: int = 8790, data_dir: str | Path | None = None,
+              frame_ancestors: str | None = None) -> web.Application:
     import os
 
     from .firmware import Store
@@ -1077,9 +1097,12 @@ def build_app(db, mgr=None, reconcile=None, *, version: str = "dev", ha_storage:
     app.add_routes(routes)
 
     static_dir = static_dir or Path(__file__).parent / "static"
-    headers = {"Content-Security-Policy": _csp(static_dir), "X-Frame-Options": "DENY",
+    frames, xfo = frame_headers(frame_ancestors)
+    headers = {"Content-Security-Policy": _csp(static_dir, frames),
                "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin"}
+    if xfo:
+        headers["X-Frame-Options"] = xfo
 
     async def on_prepare(request, response):
         for k, v in headers.items():

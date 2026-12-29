@@ -45,7 +45,8 @@ async def run() -> None:
     auth.bootstrap(db, os.environ.get("ADMIN_PASSWORD") or None)
     mgr = _make_manager(db)
     host, port = os.environ.get("WEB_HOST", "0.0.0.0"), int(os.environ.get("WEB_PORT", "8790"))
-    app = build_app(db, mgr, version=VERSION, ha_storage=os.environ.get("HA_STORAGE") or None, web_port=port, data_dir=data_dir)
+    app = build_app(db, mgr, version=VERSION, ha_storage=os.environ.get("HA_STORAGE") or None, web_port=port, data_dir=data_dir,
+                    frame_ancestors=os.environ.get("FRAME_ANCESTORS") or None)
     discovery = _make_discovery(db, mgr) if mgr is not None and os.environ.get("DISCOVERY", "1") != "0" else None
     if mgr is not None:
         await mgr.start()

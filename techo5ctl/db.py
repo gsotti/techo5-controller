@@ -104,12 +104,18 @@ def _row_factory(cursor):
 
 
 def conninfo_from_env(env=os.environ) -> dict:
-    """POSTGRES_HOST / _PORT / _DB / _USER / _PASSWORD (the names the postgres image uses too)."""
-    missing = [k for k in ("POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD") if not env.get(k)]
+    """POSTGRES_HOST / _PORT / _DB / _USER / _PASSWORD (the names the postgres image uses too).
+
+    A POSTGRES_HOST starting with "/" is a Unix socket directory; there the password may be empty
+    (peer authentication, as in the Home Assistant app)."""
+    socket = (env.get("POSTGRES_HOST") or "").startswith("/")
+    required = ("POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER") + (() if socket else ("POSTGRES_PASSWORD",))
+    missing = [k for k in required if not env.get(k)]
     if missing:
         raise RuntimeError("database not configured: set " + ", ".join(missing) + " (see .env.example)")
     return {"host": env["POSTGRES_HOST"], "port": int(env.get("POSTGRES_PORT") or 5432),
-            "dbname": env["POSTGRES_DB"], "user": env["POSTGRES_USER"], "password": env["POSTGRES_PASSWORD"],
+            "dbname": env["POSTGRES_DB"], "user": env["POSTGRES_USER"],
+            "password": env.get("POSTGRES_PASSWORD") or None,
             "sslmode": env.get("POSTGRES_SSLMODE") or "prefer", "application_name": "techo5ctl",
             "connect_timeout": 10}
 

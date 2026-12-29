@@ -1,0 +1,40 @@
+name: TECHO5 Controller
+version: "0.1.0"
+slug: techo5_controller
+description: Manage settings, wake words and firmware across your TECHO5 Echo devices
+url: https://github.com/gsotti/techo5-controller
+arch:
+  - amd64
+  - aarch64
+stage: experimental
+startup: application
+boot: auto
+# The base image has its own init (s6-overlay).
+init: false
+# Finds devices over mDNS, and lets devices download wake words and firmware from port 8790.
+host_network: true
+ingress: true
+ingress_port: 8790
+# Firmware uploads are too large to buffer in memory.
+ingress_stream: true
+panel_icon: mdi:speaker-multiple
+panel_title: TECHO5
+panel_admin: true
+watchdog: http://[HOST]:[PORT:8790]/healthz
+# Stop during backups so the database files are consistent.
+backup: cold
+timeout: 40
+map:
+  # Read-only: used to import the ESPHome encryption keys Home Assistant already holds.
+  - type: homeassistant_config
+    read_only: true
+options:
+  discovery: true
+  import_ha_keys: true
+  log_level: info
+schema:
+  discovery: bool
+  import_ha_keys: bool
+  log_level: list(debug|info|warning|error)
+  mdns_interfaces: str?
+  device_url: url?

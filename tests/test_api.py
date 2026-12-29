@@ -395,6 +395,29 @@ async def test_security_headers(tmp_path):
         await client.close()
 
 
+async def test_frame_ancestors_for_the_home_assistant_sidebar(tmp_path):
+    secrets.init(tmp_path)
+    app = api.build_app(make_db(tmp_path), static_dir=tmp_path / "nostatic", frame_ancestors="'self'")
+    client = TestClient(TestServer(app))
+    await client.start_server()
+    try:
+        h = (await client.get("/healthz")).headers
+        assert h["X-Frame-Options"] == "SAMEORIGIN"
+        assert "frame-ancestors 'self'" in h["Content-Security-Policy"]
+    finally:
+        await client.close()
+
+
+def test_frame_headers():
+    assert api.frame_headers(None) == ("'none'", "DENY")
+    assert api.frame_headers("  ") == ("'none'", "DENY")
+    assert api.frame_headers("'self'") == ("'self'", "SAMEORIGIN")
+    assert api.frame_headers("'self'  https://ha.example:8123") == ("'self' https://ha.example:8123", None)
+    for bad in ("*", "self", "'none' 'self'", "'self'; script-src *", "javascript:alert(1)"):
+        with pytest.raises(ValueError):
+            api.frame_headers(bad)
+
+
 async def test_wakeword_upload_route(env, monkeypatch):
     import io, zipfile
     from aiohttp import FormData

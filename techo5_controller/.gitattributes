@@ -1,0 +1,3 @@
+# Scripts must keep Unix line endings, or the container will not start.
+* text=auto eol=lf
+*.png binary
