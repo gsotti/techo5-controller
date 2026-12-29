@@ -106,16 +106,20 @@ fi
 MERGED=$(git -c safe.directory='*' -C "$W/repo" rev-parse --short HEAD)
 
 # --- test -----------------------------------------------------------------------------------------------
+# TestThePhonesProcessIsRoots (echod lib/seccheck) wants process 1 to be root's and skips only when the
+# test runs as root. Here it runs as uid 1000 in a container whose process 1 is the test itself, so it
+# can never pass; it says nothing about the build.
+SKIP='^TestThePhonesProcessIsRoots$'
 for b in "${BOARDS[@]}"; do
 	read -r arch tags prefix <<<"$b"
 	echo "-- tests [$tags]"
-	if ! out=$(gorun -w /w/repo/echod "$GO_IMAGE" go test -tags "$tags" ./... 2>&1); then
+	if ! out=$(gorun -w /w/repo/echod "$GO_IMAGE" go test -skip "$SKIP" -tags "$tags" ./... 2>&1); then
 		echo "$out" | grep -E "^(--- FAIL|FAIL|panic)" | head -20
 		# A few tests time out now and then when every package runs at once; the failed packages get
 		# one more run on their own, and only a second failure stops the build.
 		pkgs=$(echo "$out" | sed -n 's/^FAIL[[:space:]]\{1,\}\(github.com[^[:space:]]*\).*/\1/p' | sort -u | tr '\n' ' ')
 		echo "-- retrying alone: ${pkgs:-(no package named)}"
-		if [ -z "$pkgs" ] || ! out=$(gorun -w /w/repo/echod "$GO_IMAGE" go test -count=1 -tags "$tags" $pkgs 2>&1); then
+		if [ -z "$pkgs" ] || ! out=$(gorun -w /w/repo/echod "$GO_IMAGE" go test -count=1 -skip "$SKIP" -tags "$tags" $pkgs 2>&1); then
 			echo "$out" | grep -E "^(--- FAIL|FAIL|panic)" | head -20
 			fail "tests fail for $arch after merging upstream $UP_SHA: $(echo "$out" | grep -E '^--- FAIL' | head -5 | tr '\n' ' ')"
 		fi
