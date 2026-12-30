@@ -247,7 +247,10 @@ async def login(request):
 
 @routes.get("/api/auth/me")
 async def me(request):
-    return web.json_response({"username": request["user"]})
+    me = {"username": request["user"]}
+    if request.get("via"):
+        me["via"] = request["via"]          # signed in by Home Assistant's sidebar: no sign-out, no password
+    return web.json_response(me)
 
 
 @routes.post("/api/auth/logout")
@@ -263,6 +266,8 @@ async def change_password(request):
     """Change your own password (needs the current one). Your other sessions end."""
     data = await body_of(request)
     db, user = db_of(request), request["user"]
+    if request.get("via"):
+        raise fail(400, "signed in through Home Assistant: there is no password to change")
     if not await auth.verify(db, user, str(data.get("current", ""))):
         await asyncio.sleep(0.5)
         raise fail(400, "current password is wrong")
@@ -1086,13 +1091,14 @@ def _csp(static_dir: Path, frame_ancestors: str = "'none'") -> str:
 
 def build_app(db, mgr=None, reconcile=None, *, version: str = "dev", ha_storage: str | None = None,
               static_dir: Path | None = None, web_port: int = 8790, data_dir: str | Path | None = None,
-              frame_ancestors: str | None = None) -> web.Application:
+              frame_ancestors: str | None = None, ingress_token: str | None = None) -> web.Application:
     import os
 
     from .firmware import Store
     from .wakelib import Library, Syncer
     from .wakeupload import Offers
     app = web.Application(middlewares=[auth.auth_middleware])
+    app["ingress_token"] = auth.check_ingress_token(ingress_token)
     data_dir = data_dir or os.environ.get("DATA_DIR", "/app/data")
     offers, library = Offers(), Library(data_dir)
     app.update(db=db, mgr=mgr, reconcile=reconcile, version=version, ha_storage=ha_storage,

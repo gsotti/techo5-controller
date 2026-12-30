@@ -24,7 +24,7 @@ function applyTheme(t) {
   if (link) link.disabled = !(t === 'ha' || (t === 'auto' && inHomeAssistant));
 }
 applyTheme(savedTheme);
-const state = { theme: savedTheme, level: savedLevel, ready: false, setup: false, user: null, devices: [], groups: [], live: false, toasts: [], modal: null, toc: [] };
+const state = { theme: savedTheme, level: savedLevel, ready: false, setup: false, user: null, via: null, devices: [], groups: [], live: false, toasts: [], modal: null, toc: [] };
 const subs = new Set();
 function patch(p) { Object.assign(state, p); subs.forEach((f) => f()); }
 function useApp() {
@@ -71,15 +71,15 @@ function onEvent(e) {
 }
 
 let stopEvents = null;
-async function startSession(user) {
-  patch({ user, ready: true });
+async function startSession(user, via = null) {
+  patch({ user, via, ready: true });
   await Promise.all([loadDevices(), loadGroups()]);
   if (stopEvents) stopEvents();
   stopEvents = connectEvents(onEvent, (live) => patch({ live }));
 }
 setUnauthorizedHandler(() => {
   if (stopEvents) { stopEvents(); stopEvents = null; }
-  patch({ user: null, ready: true, live: false });
+  patch({ user: null, via: null, ready: true, live: false });
 });
 
 /* --------------------------------------------------------------- routing */
@@ -281,7 +281,7 @@ function Nav({ route }) {
 }
 
 function Top() {
-  const { devices, live, user } = useApp();
+  const { devices, live, user, via } = useApp();
   const n = devices.filter((d) => !d.pending).length;
   const online = devices.filter((d) => !d.pending && d.online).length;
   const signOut = async () => { try { await api('POST', 'api/auth/logout'); } catch { /* already out */ } if (stopEvents) { stopEvents(); stopEvents = null; } patch({ user: null }); };
@@ -289,7 +289,7 @@ function Top() {
       <p class="sub">${n} device${n === 1 ? '' : 's'}, ${online} online</p></div>
     <div class="who"><span title=${live ? 'live updates connected' : 'reconnecting'}><${Dot} on=${live} />${live ? 'Live' : 'Offline'}</span>
       ${user && user !== true && html`<a class="muted" href="#/settings" title="Account and users">${user}</a>`}
-      <button type="button" class="quiet" onClick=${signOut} title=${user && user !== true ? 'Signed in as ' + user : ''}>Sign out</button></div></div>`;
+      ${!via && html`<button type="button" class="quiet" onClick=${signOut} title=${user && user !== true ? 'Signed in as ' + user : ''}>Sign out</button>`}</div></div>`;
 }
 
 /* ---------------------------------------------------------- setting controls */
@@ -1025,7 +1025,7 @@ function SettingsPage() {
 }
 
 function Account() {
-  const { user } = useApp();
+  const { user, via } = useApp();
   const empty = { current: '', next: '', again: '' };
   const [f, setF] = useState(empty);
   const [busy, setBusy] = useState(false);
@@ -1036,6 +1036,9 @@ function Account() {
     catch (ex) { fail(ex); }
     setBusy(false);
   };
+  if (via) return html`<fieldset id="account"><legend>Account</legend>
+    <p class="note">Signed in as <b>${user}</b> by Home Assistant's sidebar, with no password of its own here.
+      Anywhere else, sign in with a user below.</p></fieldset>`;
   return html`<fieldset id="account"><legend>Account</legend>
     <p class="note">Signed in as <b>${user === true ? '' : user}</b>. Changing the password signs out your other browsers.</p>
     <form onSubmit=${go}>
@@ -1111,7 +1114,7 @@ function App() {
 (async () => {
   await initMock();
   render(html`<${App} />`, document.getElementById('app'));
-  try { const me = await api('GET', 'api/auth/me'); await startSession((me && (me.username || me.user)) || true); }
+  try { const me = await api('GET', 'api/auth/me'); await startSession((me && (me.username || me.user)) || true, (me && me.via) || null); }
   catch (e) {
     let setup = false;
     try { setup = !!(await api('GET', 'api/setup')).needed; } catch { /* older backend */ }

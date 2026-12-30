@@ -137,3 +137,82 @@ async def test_sqlite_import_skipped_when_postgres_has_data(tmp_path):
     (tmp_path / "techo5ctl.db").write_bytes(b"")
     assert not sqlite_import.maybe_import(db, tmp_path / "techo5ctl.db")
     assert (tmp_path / "techo5ctl.db").exists()
+
+
+# --- Home Assistant sidebar token (INGRESS_TOKEN) --------------------------------------------------
+TOKEN = "t" * 40
+
+
+@pytest_asyncio.fixture
+async def sidebar(tmp_path):
+    """An app with a user and INGRESS_TOKEN set, as behind hass_ingress."""
+    secrets.init(tmp_path)
+    db = make_db(tmp_path)
+    auth.setup_first_user(db, "admin", "admin-pass")
+    client = TestClient(TestServer(api.build_app(db, static_dir=tmp_path / "s", ingress_token=TOKEN)))
+    await client.start_server()
+    yield client, db
+    await client.close()
+
+
+def _ha(user="stefan", token=TOKEN):
+    h = {auth.INGRESS_TOKEN_HEADER: token}
+    if user is not None:
+        h[auth.INGRESS_USER_HEADER] = user
+    return h
+
+
+async def test_sidebar_token_signs_in_as_the_home_assistant_user(sidebar):
+    c, db = sidebar
+    r = await c.get("/api/auth/me", headers=_ha())
+    assert r.status == 200 and await r.json() == {"username": "stefan (Home Assistant)", "via": "home-assistant"}
+    assert (await c.get("/api/devices", headers=_ha())).status == 200
+    assert not c.session.cookie_jar.filter_cookies(c.make_url("/"))      # no session was made
+    me = await (await c.get("/api/auth/me", headers=_ha(user=None))).json()
+    assert me["username"] == "unknown (Home Assistant)"
+    me = await (await c.get("/api/auth/me", headers=_ha(user="Bad<b>Name</b>; ü"))).json()
+    assert me["username"] == "BadbNameb ü (Home Assistant)"          # only letters, digits and . @ _ - space
+    r = await c.post("/api/users", json={"username": "anna", "password": "anna-pass"}, headers=_ha())
+    assert r.status == 201
+    assert any(a["actor"] == "stefan (Home Assistant)" and a["scope_id"] == "anna" for a in db.list_audit())
+    r = await c.post("/api/auth/password", json={"current": "x", "new": "something-long"}, headers=_ha())
+    assert r.status == 400 and "Home Assistant" in (await r.json())["error"]
+
+
+async def test_sidebar_token_must_match_and_come_once(sidebar):
+    c, _ = sidebar
+    assert (await c.get("/api/devices", headers=_ha(token="t" * 39))).status == 401
+    assert (await c.get("/api/devices", headers=_ha(token=TOKEN + "x"))).status == 401
+    assert (await c.get("/api/devices", headers=_ha(token=""))).status == 401
+    from multidict import CIMultiDict
+    twice = CIMultiDict([(auth.INGRESS_TOKEN_HEADER, TOKEN), (auth.INGRESS_TOKEN_HEADER, TOKEN)])
+    assert (await c.get("/api/devices", headers=twice)).status == 401
+    users = CIMultiDict([(auth.INGRESS_TOKEN_HEADER, TOKEN), (auth.INGRESS_USER_HEADER, "a"),
+                         (auth.INGRESS_USER_HEADER, "b")])
+    me = await (await c.get("/api/auth/me", headers=users)).json()
+    assert me["username"] == "unknown (Home Assistant)"
+    # the controller's own login still works beside it
+    assert (await c.post("/api/auth/login", json={"password": "admin-pass"})).status == 200
+    assert await (await c.get("/api/auth/me")).json() == {"username": "admin"}
+
+
+async def test_sidebar_token_does_not_lift_the_cross_site_check(sidebar):
+    c, _ = sidebar
+    r = await c.post("/api/users", json={"username": "evil", "password": "evil-pass"},
+                     headers={**_ha(), "Sec-Fetch-Site": "cross-site"})
+    assert r.status == 403
+
+
+async def test_without_ingress_token_the_headers_mean_nothing(fresh):
+    c, db = fresh
+    auth.setup_first_user(db, "admin", "admin-pass")
+    assert (await c.get("/api/devices", headers=_ha())).status == 401
+    assert (await c.get("/api/devices", headers=_ha(token=""))).status == 401
+
+
+def test_ingress_token_rules():
+    assert auth.check_ingress_token(None) is None and auth.check_ingress_token("  ") is None
+    assert auth.check_ingress_token(f" {TOKEN}\n") == TOKEN
+    for bad in ("short", "x" * 31, "x" * 20 + " " + "x" * 20, "x" * 40 + "\x01"):
+        with pytest.raises(ValueError):
+            auth.check_ingress_token(bad)

@@ -38,6 +38,7 @@ Without Docker: `pip install -r requirements.txt`, point the `POSTGRES_*` variab
 | `ADMIN_PASSWORD` | optional: creates user `admin` with it on first start instead of the setup page |
 | `HA_STORAGE` | path to Home Assistant's `.storage` (mounted), to import device PSKs |
 | `FRAME_ANCESTORS` | who may show the dashboard in a frame: `'none'` (default), `'self'` (the HA app) or origins |
+| `INGRESS_TOKEN` | optional, at least 32 characters: signs in requests that carry it, for Home Assistant's sidebar through hass_ingress (below) |
 | `DISCOVERY` | `1` browses `_esphomelib._tcp` for TECHO5 devices |
 | `LOG_LEVEL` | `INFO`, `DEBUG`, ... |
 
@@ -47,6 +48,31 @@ On Home Assistant OS the controller can also run as a Home Assistant app, with t
 sidebar and its own PostgreSQL inside the app: add this repository's URL under **Settings → Apps → App
 store → ⋮ → Repositories** and install **TECHO5 Controller**. See
 [docs/home-assistant-app.md](docs/home-assistant-app.md).
+
+### In Home Assistant's sidebar without the app
+
+Running it with Docker beside Home Assistant (not as an app), the
+[hass_ingress](https://github.com/lovelylain/hass_ingress) integration can put the dashboard in Home
+Assistant's sidebar through Home Assistant itself, so it needs no address of its own. Set
+`FRAME_ANCESTORS="'self'"` and, to skip the controller's own sign-in there, an `INGRESS_TOKEN`
+(`openssl rand -hex 32`); hass_ingress then sends it with every request:
+
+```yaml
+# configuration.yaml; the same token in secrets.yaml as techo5_ingress_token
+ingress:
+  techo5:
+    title: TECHO5
+    icon: mdi:speaker-multiple
+    require_admin: true
+    url: http://127.0.0.1:8790
+    headers:
+      X-Techo5-Ingress-Token: !secret techo5_ingress_token
+      X-Techo5-Ingress-User: $username
+```
+
+The dashboard then signs in as `<Home Assistant user> (Home Assistant)`, which the audit log shows.
+Treat the token like a password: whoever sends it is signed in, by whatever way they reach the port.
+Without it, the sidebar shows the controller's sign-in page.
 
 ## Adopt devices
 

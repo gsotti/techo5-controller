@@ -14,6 +14,8 @@ it like Home Assistant itself.
   publishes Postgres on `127.0.0.1` only.
 - Writes from other origins (another site, or another port on the same host) are refused, failed sign-ins
   are throttled per address, and session tokens are stored only as hashes.
+- `INGRESS_TOKEN`, if set, signs in any request that carries it (for Home Assistant's sidebar through
+  hass_ingress). Keep it as secret as a password; leave it unset when you don't use that.
 - Protected settings (microphone mute, SSH, setup page, remote API, update install, settings lock) are
   device-only by design and are never pushed from fleet, model or group scopes.
 

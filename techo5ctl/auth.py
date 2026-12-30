@@ -1,9 +1,11 @@
 """Users (bcrypt), cookie sessions stored in the DB (as SHA-256 of the token), first-start setup,
-login throttling, and the aiohttp middleware that also refuses cross-site writes."""
+login throttling, the Home Assistant sidebar token (INGRESS_TOKEN), and the aiohttp middleware that also
+refuses cross-site writes."""
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import logging
 import re
 import secrets as _secrets
@@ -189,6 +191,49 @@ class Throttle:
         self.fails.pop(key, None)
 
 
+# --- Home Assistant sidebar (hass_ingress) ---------------------------------------------------------
+# hass_ingress puts a page in Home Assistant's sidebar and proxies it; its `headers:` option adds fixed
+# headers to every proxied request, replacing any the browser sent under the same name, and fills
+# `$username` with the signed-in Home Assistant user. With INGRESS_TOKEN set, a request carrying that
+# token is signed in without the controller's own login, as "<user> (Home Assistant)". The token is a
+# shared secret like a password: anyone who has it is signed in, whichever way they reach the port.
+INGRESS_TOKEN_HEADER = "X-Techo5-Ingress-Token"
+INGRESS_USER_HEADER = "X-Techo5-Ingress-User"
+INGRESS_SUFFIX = " (Home Assistant)"
+MIN_INGRESS_TOKEN = 32
+_INGRESS_NAME_DROP = re.compile(r"[^\w.@ -]")
+
+
+def check_ingress_token(value: str | None) -> str | None:
+    """INGRESS_TOKEN -> the token, or None when unset. Too short or with spaces: ValueError."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    if len(value) < MIN_INGRESS_TOKEN or any(c.isspace() or not c.isprintable() for c in value):
+        raise ValueError(f"INGRESS_TOKEN: at least {MIN_INGRESS_TOKEN} characters, no spaces "
+                         "(e.g. from `openssl rand -hex 32`)")
+    return value
+
+
+def ingress_user(request: web.Request) -> str | None:
+    """The user a valid sidebar token signs in, or None. The headers must each come exactly once."""
+    token = request.app.get("ingress_token")
+    if not token:
+        return None
+    sent = request.headers.getall(INGRESS_TOKEN_HEADER, [])
+    if not sent:
+        return None
+    if len(sent) != 1 or not hmac.compare_digest(sent[0].encode(), token.encode()):
+        if not request.app.get("ingress_warned"):
+            request.app["ingress_warned"] = True
+            log.warning("a request carried a wrong %s (from %s): check INGRESS_TOKEN and hass_ingress' headers",
+                        INGRESS_TOKEN_HEADER, request.remote)
+        return None
+    names = request.headers.getall(INGRESS_USER_HEADER, [])
+    name = _INGRESS_NAME_DROP.sub("", names[0]).strip()[:64] if len(names) == 1 else ""
+    return (name or "unknown") + INGRESS_SUFFIX
+
+
 # --- middleware -------------------------------------------------------------------------------------
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -219,7 +264,10 @@ async def auth_middleware(request: web.Request, handler):
         log.warning("refused cross-site %s %s (Origin %s)", request.method, path, request.headers.get("Origin"))
         return web.json_response({"error": "cross-site request refused"}, status=403)
     if path.startswith("/api/") and path not in PUBLIC_API:
-        user = session_user(request.app["db"], request.cookies.get(COOKIE))
+        user = ingress_user(request)
+        request["via"] = "home-assistant" if user else None
+        if user is None:
+            user = session_user(request.app["db"], request.cookies.get(COOKIE))
         if user is None:
             return web.json_response({"error": "authentication required"}, status=401)
         request["user"] = user
