@@ -9,7 +9,22 @@ const html = htm.bind(h);
 // Settings depth: 1 simple, 2 intermediate, 3 expert (levels.py). Kept per browser.
 const LEVELS = [[1, 'Simple'], [2, 'Intermediate'], [3, 'Expert']];
 const savedLevel = (() => { try { return Number(localStorage.getItem('techo5ctl-level')) || 1; } catch { return 1; } })();
-const state = { level: savedLevel, ready: false, setup: false, user: null, devices: [], groups: [], live: false, toasts: [], modal: null, toc: [] };
+// Design, kept per browser: 'auto' (Home Assistant's in its sidebar, TECHO5's elsewhere), 'techo5' or 'ha'.
+// theme-ha.css is linked disabled in index.html; turning it on only restates the colours.
+const THEMES = [['auto', 'Automatic', "Home Assistant's look inside Home Assistant (its sidebar), TECHO5's anywhere else."],
+  ['techo5', 'TECHO5', "The device's own setup page: dark, round."],
+  ['ha', 'Home Assistant', "Home Assistant's palette, light or dark as the system is."]];
+// The app's sidebar page (ingress) is served under Home Assistant's /api/hassio_ingress/<token>/; a
+// Webpage dashboard frames the page. Only the origins in FRAME_ANCESTORS may frame it, so a frame is
+// Home Assistant.
+const inHomeAssistant = location.pathname.includes('/api/hassio_ingress/') || (() => { try { return window.self !== window.top; } catch { return true; } })();
+const savedTheme = (() => { try { const t = localStorage.getItem('techo5ctl-theme'); return THEMES.some(([v]) => v === t) ? t : 'auto'; } catch { return 'auto'; } })();
+function applyTheme(t) {
+  const link = document.getElementById('theme-ha');
+  if (link) link.disabled = !(t === 'ha' || (t === 'auto' && inHomeAssistant));
+}
+applyTheme(savedTheme);
+const state = { theme: savedTheme, level: savedLevel, ready: false, setup: false, user: null, devices: [], groups: [], live: false, toasts: [], modal: null, toc: [] };
 const subs = new Set();
 function patch(p) { Object.assign(state, p); subs.forEach((f) => f()); }
 function useApp() {
@@ -975,6 +990,18 @@ function FirmwarePage() {
       </form></fieldset>`;
 }
 
+function Design() {
+  const { theme } = useApp();
+  const choose = (t) => {
+    try { localStorage.setItem('techo5ctl-theme', t); } catch { /* private mode: this page only */ }
+    applyTheme(t);
+    patch({ theme: t });
+  };
+  return html`<fieldset><legend>Design</legend><p class="note">For this browser only.${inHomeAssistant ? ' This page is open in Home Assistant.' : ''}</p>
+    ${THEMES.map(([v, t, d]) => html`<label class=${cls('radio', theme === v && 'sel')}>
+      <input type="radio" name="theme" checked=${theme === v} onChange=${() => choose(v)} /><span><b>${t}</b><br /><span class="muted">${d}</span></span></label>`)}</fieldset>`;
+}
+
 function SettingsPage() {
   const [policy, setPolicy] = useState(null);
   const [imports, setImports] = useState(null);
@@ -988,7 +1015,7 @@ function SettingsPage() {
   const opts = [['report', 'Report', 'Flag drift in the UI and let me choose: re-apply, or keep the device value as an override.'],
     ['enforce', 'Enforce', 'Re-apply the managed value automatically, 5 seconds after a device changes.']];
   return html`<${PageHead} title="Settings" />
-    <${Account} /><${Users} />
+    <${Account} /><${Users} /><${Design} />
     <fieldset><legend>Drift policy</legend><p class="note">What happens when a managed setting is changed on the device or from Home Assistant.</p>
       ${!policy ? html`<p class="muted">Loading…</p>` : opts.map(([v, t, d]) => html`<label class=${cls('radio', policy.drift_policy === v && 'sel')}>
         <input type="radio" name="drift" checked=${policy.drift_policy === v} onChange=${() => choose(v)} /><span><b>${t}</b><br /><span class="muted">${d}</span></span></label>`)}</fieldset>

@@ -609,3 +609,20 @@ async def test_the_fleet_can_set_automatic_updates(env):
     assert (await put(c, "fleet", "fleet", "update_channel", "beta")).status == 400      # still device-only
     rows = {r["key"]: r for r in await (await c.get("/api/scopes/fleet/fleet/settings")).json()}
     assert rows["update_automatically"]["value"] is True and not rows["update_automatically"]["protected"]
+
+
+async def test_the_home_assistant_theme_is_served_and_off_by_default(tmp_path):
+    """static/theme-ha.css: linked disabled in index.html (app.js turns it on), served like the rest."""
+    from pathlib import Path
+    static = Path(api.__file__).parent / "static"
+    index = (static / "index.html").read_text()
+    assert '<link rel="stylesheet" href="theme-ha.css" id="theme-ha" disabled>' in index
+    assert index.index("app.css") < index.index("theme-ha.css")  # it overrides app.css's colours
+    secrets.init(tmp_path)
+    client = TestClient(TestServer(api.build_app(make_db(tmp_path), static_dir=static)))
+    await client.start_server()
+    try:
+        r = await client.get("/theme-ha.css")
+        assert r.status == 200 and "--accent: #03a9f4" in await r.text()
+    finally:
+        await client.close()
