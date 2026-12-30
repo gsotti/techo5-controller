@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Controller commit 7caa382: the dashboard takes Home Assistant's look in the sidebar (Settings, Design;
+  Automatic is the default), and a build can offer the 2nd gen Show 8 its own root filesystem.
+
 ## 0.1.0
 
 - First version, packaging controller commit 3d54f71. Contributed by coppertop000 (issue #12): the
