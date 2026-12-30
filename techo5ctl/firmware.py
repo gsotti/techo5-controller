@@ -3,7 +3,10 @@
 A TECHO5 build stamped with this controller's public key and URL (echod internal/update/custom.go) asks
 here for updates before its release channel. Per device architecture (arm-dot, arm-brownie, ...) the
 controller keeps one build: the daemon binary and, for devices that boot from slots, the root
-filesystem, optionally with its per-file pack and index (echod cmd/mkpack). With those, a unit with the
+filesystem, optionally with its per-file pack and index (echod cmd/mkpack). The root filesystem is keyed
+by the architecture too, unless a board has one of its own: the 2nd gen Show 8 runs the Show's "arm"
+daemon but takes only the rootfs keyed "arm-athena" (echod update.rootfsArch), so its build is the arch
+"arm" with the rootfs key "arm-athena". With those, a unit with the
 delta client (Echo Dot 4th and 5th gen) builds the update beside its running slot from the files that
 changed, instead of unpacking the whole tarball, which a store shared with Fire OS has no room for. The manifest naming them is made per request, with URLs on the address the device asked
 on, and signed over CUSTOM_DOMAIN with an ed25519 key that never leaves DATA_DIR/firmware/signing.key.
@@ -20,7 +23,7 @@ CLI, for the first build or a shell on the host:
     python -m techo5ctl.firmware key
     python -m techo5ctl.firmware list
     python -m techo5ctl.firmware add --arch arm-dot --version v1.0.106-custom.1 --binary echod [--rootfs r.tar.gz]
-        [--pack r.pack --index r.idx.gz]
+        [--pack r.pack --index r.idx.gz] [--rootfs-key arm-athena]
     python -m techo5ctl.firmware remove --arch arm-dot
     python -m techo5ctl.firmware legacy-signature [on|off]
 """
@@ -50,7 +53,10 @@ MAX_FILE = 256 << 20
 # What a device reports as its model, to the architecture its builds are published under
 # (echod internal/update/arch_*.go). Shown in the dashboard; an upload may name any valid arch.
 MODEL_ARCH = {"biscuit": "arm-dot", "radar": "arm-dot", "donut": "arm-donut", "cannoli": "arm-cannoli",
-              "brownie": "arm-brownie", "spot": "arm-spot"}
+              "brownie": "arm-brownie", "spot": "arm-spot", "athena": "arm"}
+# Boards whose root filesystem is keyed apart from their daemon's architecture (echod update.rootfsArch).
+# The upload form offers it; a build for "arm" names one of them, as the Show's other boards differ too.
+MODEL_ROOTFS_KEY = {"athena": "arm-athena"}
 
 ARCH_RE = re.compile(r"^(arm|arm64)(-[a-z0-9]+)?$")
 # The firmware's update.versionPattern: what Home Assistant can rank.
@@ -73,10 +79,15 @@ class Build:
     notes: str
     uploaded_at: float
     files: dict  # part -> {"name", "sha256", "size"}
+    rootfs_key: str = ""  # the manifest's key for the rootfs; empty: the arch
+
+    @property
+    def rootfs_as(self) -> str:
+        return self.rootfs_key or self.arch
 
     def public(self) -> dict:
         return {"arch": self.arch, "version": self.version, "notes": self.notes,
-                "uploaded_at": self.uploaded_at,
+                "uploaded_at": self.uploaded_at, "rootfs_key": self.rootfs_as if "rootfs" in self.files else None,
                 **{p: {"sha256": f["sha256"], "size": f["size"]} for p, f in self.files.items()}}
 
 
@@ -92,6 +103,16 @@ def check_arch(a: str) -> str:
     if not ARCH_RE.match(a):
         raise FirmwareError("the architecture has to look like arm-dot or arm64")
     return a
+
+
+def check_rootfs_key(arch: str, key: str | None) -> str:
+    """The rootfs key of a build for arch: empty (the arch itself), or arch-<board> ("arm" -> "arm-athena")."""
+    key = (key or "").strip()
+    if not key or key == arch:
+        return ""
+    if not ARCH_RE.match(key) or not key.startswith(arch + "-"):
+        raise FirmwareError(f"the root filesystem key has to be {arch} or {arch}-<board> (e.g. arm-athena)")
+    return key
 
 
 def _check_binary(path: Path, arch: str) -> None:
@@ -189,7 +210,8 @@ class Store:
         except (OSError, ValueError, FirmwareError):
             return None
         return Build(arch=arch, version=meta["version"], notes=meta.get("notes", ""),
-                     uploaded_at=meta.get("uploaded_at", 0), files=meta["files"])
+                     uploaded_at=meta.get("uploaded_at", 0), files=meta["files"],
+                     rootfs_key=meta.get("rootfs_key", ""))
 
     def list(self) -> list[Build]:
         if not self.dir.is_dir():
@@ -204,11 +226,15 @@ class Store:
         return self._arch_dir(arch) / name
 
     def add(self, arch: str, version: str, binary: Path, rootfs: Path | None = None, notes: str = "",
-            pack: Path | None = None, index: Path | None = None) -> Build:
+            pack: Path | None = None, index: Path | None = None, rootfs_key: str | None = None) -> Build:
         """Take a build in, replacing this architecture's. The files are moved, not copied. The pack and
         index have to be mkpack's for this rootfs, version and arch: a device checks the index names
-        them, and falls back to the tarball when it does not."""
+        them, and falls back to the tarball when it does not. rootfs_key keys the rootfs in the manifest
+        when the board's differs from the arch (arm-athena)."""
         arch, version = check_arch(arch), check_version(version)
+        rootfs_key = check_rootfs_key(arch, rootfs_key)
+        if rootfs_key and rootfs is None:
+            raise FirmwareError("a root filesystem key goes with a root filesystem; send that too")
         _check_binary(binary, arch)
         if rootfs is not None:
             _check_rootfs(rootfs)
@@ -228,6 +254,8 @@ class Store:
             os.chmod(d / name, 0o644)
             files[part] = {"name": name, "sha256": sha, "size": size}
         meta = {"version": version, "notes": notes.strip()[:2000], "uploaded_at": time.time(), "files": files}
+        if rootfs_key:
+            meta["rootfs_key"] = rootfs_key
         tmp = d / "build.json.tmp"
         tmp.write_text(json.dumps(meta, indent=1))
         tmp.replace(d / "build.json")
@@ -267,9 +295,10 @@ class Store:
              "notes": b.notes or "A build of your own, offered by your TECHO5 controller.",
              "binaries": {arch: entry("binary")}}
         if "rootfs" in b.files:
-            m["rootfs"] = {arch: entry("rootfs")}
+            key = b.rootfs_as
+            m["rootfs"] = {key: entry("rootfs")}
             if "pack" in b.files and "index" in b.files:
-                m["rootfs"][arch]["delta"] = {"index": entry("index"), "pack": entry("pack")}
+                m["rootfs"][key]["delta"] = {"index": entry("index"), "pack": entry("pack")}
         return json.dumps(m, separators=(",", ":"), sort_keys=True).encode()
 
 
@@ -294,6 +323,7 @@ def _main(argv: list[str] | None = None) -> int:
     a.add_argument("--pack", help="the rootfs's per-file pack (mkpack)")
     a.add_argument("--index", help="the pack's index, .idx.gz (mkpack)")
     a.add_argument("--notes", default="")
+    a.add_argument("--rootfs-key", default="", help="the rootfs's manifest key when not the arch (arm-athena)")
     r = sub.add_parser("remove")
     r.add_argument("--arch", required=True)
     lg = sub.add_parser("legacy-signature", help="sign for builds from before the custom name (on/off)")
@@ -316,7 +346,7 @@ def _main(argv: list[str] | None = None) -> int:
                 shutil.copyfile(src, spooled[part])
         try:
             b = store.add(args.arch, args.version, spooled["binary"], spooled.get("rootfs"), args.notes,
-                          spooled.get("pack"), spooled.get("index"))
+                          spooled.get("pack"), spooled.get("index"), rootfs_key=args.rootfs_key)
         except FirmwareError as e:
             for path in spooled.values():
                 path.unlink(missing_ok=True)

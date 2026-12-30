@@ -859,7 +859,7 @@ def _fw(request):
 
 def _fw_devices(db) -> dict:
     """Which devices would take each architecture's build, by what they report as their model."""
-    from .firmware import MODEL_ARCH
+    from .firmware import MODEL_ARCH, MODEL_ROOTFS_KEY
     out: dict = {}
     for d in db.list_devices():
         if d.get("pending"):
@@ -867,7 +867,8 @@ def _fw_devices(db) -> dict:
         arch = MODEL_ARCH.get(d.get("model") or "")
         if arch:
             out.setdefault(arch, []).append({"id": d["id"], "name": d.get("friendly_name") or d.get("name"),
-                                             "model": d.get("model"), "version": d.get("version")})
+                                             "model": d.get("model"), "version": d.get("version"),
+                                             "rootfs_key": MODEL_ROOTFS_KEY.get(d.get("model") or "", arch)})
     return out
 
 
@@ -884,7 +885,8 @@ async def firmware_list(request):
 @routes.post("/api/firmware")
 async def firmware_upload(request):
     """multipart/form-data: arch, version, notes (optional), binary (file), rootfs (file, optional),
-    pack and index (files, optional, both or neither: mkpack's for the rootfs)."""
+    pack and index (files, optional, both or neither: mkpack's for the rootfs), rootfs_key (optional:
+    the rootfs's manifest key when the board's is not the arch, e.g. arm-athena on arm)."""
     from .firmware import MAX_FILE, FirmwareError, spool
     store = _fw(request)
     if not (request.content_type or "").startswith("multipart/"):
@@ -905,21 +907,23 @@ async def firmware_upload(request):
                         f.write(chunk)
                 if size == 0:
                     raise fail(400, f"the {part.name} is empty")
-            elif part.name in ("arch", "version", "notes"):
+            elif part.name in ("arch", "version", "notes", "rootfs_key"):
                 fields[part.name] = (await part.text())[:4000]
         if "binary" not in files:
             raise fail(400, "no binary")
         try:
             build = await asyncio.to_thread(store.add, fields.get("arch", ""), fields.get("version", ""),
                                             files["binary"], files.get("rootfs"), fields.get("notes", ""),
-                                            files.get("pack"), files.get("index"))
+                                            files.get("pack"), files.get("index"),
+                                            rootfs_key=fields.get("rootfs_key"))
         except FirmwareError as e:
             raise fail(400, str(e))
     finally:
         for path in files.values():
             path.unlink(missing_ok=True)  # moved into place on success
     db_of(request).audit(actor_of(request), "fleet", "fleet", "firmware_upload", None, build.version,
-                         {"arch": build.arch, **{p: f["sha256"] for p, f in build.files.items()}})
+                         {"arch": build.arch, "rootfs_key": build.rootfs_key or None,
+                          **{p: f["sha256"] for p, f in build.files.items()}})
     log.info("firmware %s for %s uploaded by %s", build.version, build.arch, actor_of(request))
     return web.json_response(build.public())
 

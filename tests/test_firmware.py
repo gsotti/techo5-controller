@@ -230,3 +230,58 @@ def test_cli_takes_a_delta(tmp_path, monkeypatch, capsys):
     assert not any((tmp_path / "firmware" / ".incoming").iterdir())
     assert firmware._main(args + ["--pack", str(put(tmp_path, "p", b"p")), "--index", str(put(tmp_path, "i", index_gz()))]) == 0
     assert set(json.loads(capsys.readouterr().out)) >= {"pack", "index"}
+
+
+def test_athena_takes_the_arm_daemon_with_a_rootfs_of_its_own(tmp_path):
+    """echod update.rootfsArch: the 2nd gen Show 8 asks for the arm manifest and installs only rootfs["arm-athena"]."""
+    s = Store(tmp_path)
+    b = s.add("arm", "v1.6.92-custom.1", put(tmp_path, "e", elf()), put(tmp_path, "r", rootfs()), "",
+              rootfs_key="arm-athena")
+    assert b.public()["rootfs_key"] == "arm-athena"
+    m = s.manifest("arm", "http://c:8790")
+    doc = json.loads(m)
+    assert set(doc["binaries"]) == {"arm"} and set(doc["rootfs"]) == {"arm-athena"}
+    name = doc["rootfs"]["arm-athena"]["url"].rsplit("/", 1)[1]
+    assert s.file_path("arm", name).read_bytes() == rootfs()
+    verify(s.public_key(), m, s.sign(m))
+    # Kept across a restart; a build without a key is keyed by its arch again.
+    assert Store(tmp_path).get("arm").rootfs_key == "arm-athena"
+    s.add("arm", "v1.6.92-custom.2", put(tmp_path, "e2", elf()), put(tmp_path, "r2", rootfs()))
+    assert set(json.loads(s.manifest("arm", "http://c"))["rootfs"]) == {"arm"}
+    assert s.get("arm").public()["rootfs_key"] == "arm"
+
+
+@pytest.mark.parametrize("arch,key,rootfs_too,msg", [
+    ("arm", "arm-athena", False, "goes with a root filesystem"),
+    ("arm", "arm64-athena", True, "arm-<board>"),
+    ("arm-dot", "arm-athena", True, "arm-dot-<board>"),
+    ("arm", "arm-Athena!", True, "arm-<board>"),
+])
+def test_a_rootfs_key_is_refused_when_it_cannot_be_the_archs(tmp_path, arch, key, rootfs_too, msg):
+    with pytest.raises(FirmwareError, match=msg):
+        Store(tmp_path).add(arch, "v1.6.92", put(tmp_path, "e", elf()),
+                            put(tmp_path, "r", rootfs()) if rootfs_too else None, "", rootfs_key=key)
+    assert Store(tmp_path).get(arch) is None
+
+
+@pytest.mark.asyncio
+async def test_firmware_upload_with_a_rootfs_key(env):  # noqa: F811
+    c, *_ = env
+    form = FormData()
+    form.add_field("arch", "arm")
+    form.add_field("version", "v1.6.92-custom.1")
+    form.add_field("rootfs_key", "arm-athena")
+    form.add_field("binary", elf(), filename="echod")
+    form.add_field("rootfs", rootfs(), filename="r.tar.gz")
+    r = await c.post("/api/firmware", data=form)
+    assert r.status == 200, await r.text()
+    assert (await r.json())["rootfs_key"] == "arm-athena"
+    m = json.loads(await (await c.get("/fetch/firmware/arm/manifest.json")).read())
+    assert set(m["rootfs"]) == {"arm-athena"}
+
+
+def test_cli_takes_a_rootfs_key(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    assert firmware._main(["add", "--arch", "arm", "--version", "v1.6.92-custom.1", "--binary", str(put(tmp_path, "e", elf())),
+                           "--rootfs", str(put(tmp_path, "r", rootfs())), "--rootfs-key", "arm-athena"]) == 0
+    assert json.loads(capsys.readouterr().out)["rootfs_key"] == "arm-athena"

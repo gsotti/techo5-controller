@@ -383,12 +383,13 @@ export async function handle(method, path, body) {
       if (!/^v?\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?(_[0-9A-Za-z.-]+)?$/.test(get('version'))) bad(400, 'the version has to be vX.Y.Z, optionally -prerelease and _build (e.g. v1.0.106-sglabs.1)');
       const r = get('rootfs');
       const build = { arch: get('arch'), version: get('version'), notes: get('notes'), uploaded_at: Date.now() / 1000,
-        binary: { sha256: 'ab'.repeat(32), size: get('binary').size }, ...(r ? { rootfs: { sha256: 'cd'.repeat(32), size: r.size } } : {}) };
+        binary: { sha256: 'ab'.repeat(32), size: get('binary').size }, ...(r ? { rootfs: { sha256: 'cd'.repeat(32), size: r.size } } : {}),
+        rootfs_key: r ? (get('rootfs_key') || get('arch')) : null };
       firmware.builds = [...firmware.builds.filter((x) => x.arch !== build.arch), build];
       return build;
     }
     const devs = {};
-    devices.filter((x) => !x.pending).forEach((x) => { const k = { biscuit: 'arm-dot', radar: 'arm-dot', donut: 'arm-donut', brownie: 'arm-brownie', cannoli: 'arm-cannoli' }[x.model]; if (k) (devs[k] = devs[k] || []).push({ id: x.id, name: x.name, model: x.model, version: x.version }); });
+    devices.filter((x) => !x.pending).forEach((x) => { const k = { biscuit: 'arm-dot', radar: 'arm-dot', donut: 'arm-donut', brownie: 'arm-brownie', cannoli: 'arm-cannoli', athena: 'arm' }[x.model]; if (k) (devs[k] = devs[k] || []).push({ id: x.id, name: x.name, model: x.model, version: x.version, rootfs_key: x.model === 'athena' ? 'arm-athena' : k }); });
     return { ...firmware, devices: devs };
   }
   if (a === 'import' && b === 'ha') {

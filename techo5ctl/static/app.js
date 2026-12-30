@@ -899,13 +899,15 @@ function AuditPage() {
 
 function FirmwarePage() {
   const [data, setData] = useState(null);
-  const [form, setForm] = useState({ arch: 'arm-dot', version: '', notes: '' });
+  const [form, setForm] = useState({ arch: 'arm-dot', version: '', notes: '', rootfs_key: '' });
   const [files, setFiles] = useState({ binary: null, rootfs: null, pack: null, index: null });
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => api('GET', 'api/firmware').then(setData).catch(fail), []);
   useEffect(() => { load(); }, [load]);
   const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
   const archs = data ? [...new Set([...Object.keys(data.devices), ...data.builds.map((b) => b.arch)])].sort() : [];
+  // Rootfs keys the devices of the chosen arch take, when not the arch itself (athena: arm-athena on arm).
+  const keysFor = (a) => [...new Set(((data && data.devices[a]) || []).map((d) => d.rootfs_key).filter((k) => k && k !== a))];
   const send = async (e) => {
     e.preventDefault();
     if (!files.binary) return;
@@ -943,7 +945,7 @@ function FirmwarePage() {
       <div class="tblwrap"><table class="tbl"><thead><tr><th>Architecture</th><th>Build</th><th>Devices</th><th></th></tr></thead><tbody>
       ${archs.map((a) => { const b = data.builds.find((x) => x.arch === a); const devs = data.devices[a] || [];
         return html`<tr key=${a}><td><code>${a}</code></td>
-          <td>${b ? html`<b>${b.version}</b><br /><span class="muted">${mb(b.binary.size)} daemon${b.rootfs ? ` · ${mb(b.rootfs.size)} root filesystem` : ''}${b.pack ? ' · delta' : ''} · ${new Date(b.uploaded_at * 1000).toLocaleString()}</span>` : html`<span class="muted">none: the release channel</span>`}</td>
+          <td>${b ? html`<b>${b.version}</b><br /><span class="muted">${mb(b.binary.size)} daemon${b.rootfs ? ` · ${mb(b.rootfs.size)} root filesystem${b.rootfs_key && b.rootfs_key !== b.arch ? ` (${b.rootfs_key})` : ''}` : ''}${b.pack ? ' · delta' : ''} · ${new Date(b.uploaded_at * 1000).toLocaleString()}</span>` : html`<span class="muted">none: the release channel</span>`}</td>
           <td>${devs.length ? devs.map((d) => html`<div key=${d.id}>${d.name} <span class=${cls('muted', b && d.version === b.version && 'ok')}>${d.version || ''}${b && d.version === b.version ? ' ✓' : ''}</span></div>`) : html`<span class="muted">–</span>`}</td>
           <td>${b && html`<button class="btn danger" type="button" onClick=${() => remove(a)}>Remove</button>`}</td></tr>`; })}
       ${archs.length === 0 && html`<tr><td colspan="4" class="muted pad">No devices and no builds yet.</td></tr>`}</tbody></table></div></fieldset>
@@ -959,6 +961,10 @@ function FirmwarePage() {
         <input id="fw-bin" type="file" onChange=${(e) => setFiles({ ...files, binary: e.target.files[0] || null })} />
         <label for="fw-rootfs">Root filesystem (.tar.gz, for devices that update by slot: every Echo Dot)</label>
         <input id="fw-rootfs" type="file" accept=".gz,.tgz,application/gzip" onChange=${(e) => setFiles({ ...files, rootfs: e.target.files[0] || null })} />
+        <label for="fw-rootfs-key">Root filesystem for board (optional)</label>
+        <input id="fw-rootfs-key" list="fw-rootfs-keys" placeholder=${form.arch} value=${form.rootfs_key} onInput=${(e) => setForm({ ...form, rootfs_key: e.target.value.trim() })} />
+        <datalist id="fw-rootfs-keys">${keysFor(form.arch).map((k) => html`<option value=${k} />`)}</datalist>
+        <p class="note">Empty for the Echo Dots. A board whose root filesystem is its own takes only that one: the 2nd gen Show 8 runs the <code>arm</code> daemon with the root filesystem <code>arm-athena</code>.</p>
         <label for="fw-pack">Delta pack and index (optional, both: <code>mkpack</code>'s .pack and .idx.gz for this root filesystem)</label>
         <input id="fw-pack" type="file" accept=".pack" onChange=${(e) => setFiles({ ...files, pack: e.target.files[0] || null })} />
         <input id="fw-index" type="file" accept=".gz" aria-label="Delta index" onChange=${(e) => setFiles({ ...files, index: e.target.files[0] || null })} />
