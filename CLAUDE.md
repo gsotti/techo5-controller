@@ -13,7 +13,7 @@ API or the database.
 ## Layout
 
 ```
-techo5ctl/            Python 3.12, aiohttp, aioesphomeapi, zeroconf, psycopg 3 (PostgreSQL)
+techo5ctl/            Python 3.15, aiohttp, aioesphomeapi, zeroconf, psycopg 3 (PostgreSQL)
   app.py              entry point: config from env, DB, DeviceManager, web app
   db.py               Postgres schema + migrations (append-only list, schema_version) and all SQL
   sqlite_import.py    one-time import of the pre-Postgres SQLite file

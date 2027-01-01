@@ -76,7 +76,7 @@ fleet  →  model (biscuit, cannoli, cronos, …; automatic)  →  group chain (
 ## Architecture
 
 ```
-techo5ctl/              Python 3.12, aiohttp, aioesphomeapi, zeroconf, psycopg 3 (PostgreSQL)
+techo5ctl/              Python 3.15, aiohttp, aioesphomeapi, zeroconf, psycopg 3 (PostgreSQL)
   app.py                entry: config from env, DB, DeviceManager, web app, run
   db.py                 schema + migrations (append-only list, schema_version), all SQL
   scopes.py             PURE resolution: resolve(device, scope rows, catalog) -> {key: (value, source)}
