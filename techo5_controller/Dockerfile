@@ -2,7 +2,7 @@ FROM ghcr.io/home-assistant/base-debian:trixie
 
 # The techo5-controller commit to package: one already pushed to GitHub, and at least the one that added
 # FRAME_ANCESTORS. To update: change this, then raise "version" in config.yaml (see docs/home-assistant-app.md).
-ARG TECHO5CTL_COMMIT=7caa382515b4ce2f57659b265602ceb5ed403df8
+ARG TECHO5CTL_COMMIT=fa47e9dd498667b0c987e17062966da50742d0a4
 
 ENV TECHO5CTL_VERSION=${TECHO5CTL_COMMIT} \
     PG_BIN=/usr/lib/postgresql/17/bin \

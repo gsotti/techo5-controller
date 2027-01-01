@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Controller commit fa47e9d: in Home Assistant's look the dashboard uses the panel's whole width and fits
+  phones (one swipeable row of tabs, cards like Home Assistant's), and the screen's look (skin, theme,
+  font, clock style, text size, language) is at the Simple level (issue #13).
+
 ## 0.1.1
 
 - Controller commit 7caa382: the dashboard takes Home Assistant's look in the sidebar (Settings, Design;
