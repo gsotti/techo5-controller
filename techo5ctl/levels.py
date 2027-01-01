@@ -21,6 +21,8 @@ IMPORTANCE: list[str] = [
     "alarm_sound", "alarm_snooze_length", "alarms_on", "alarm_gets_louder", "alarm_ring_length",
     "wake_light_minutes", "alarm_words", "sleep_timer",
     "wall_clock", "weather_source", "time_zone", "temperature_units",
+    # how the screen looks (#13)
+    "screen_skin", "screen_theme_mode", "screen_theme", "screen_font", "screen_clock_style", "screen_text_size", "screen_language",
     "ring_volume", "mute_led_brightness", "ring_muted", "room_reaction", "failure_effect",
     "stop_word", "wake_tone_1", "wake_effect_1", "wake_tone_2", "wake_effect_2",
     "bass", "treble", "clearer_speech", "louder_speech", "speaker_eq", "louder_top_volume", "audio_output",
@@ -63,6 +65,7 @@ _SIMPLE = {
     "alarm_sound", "alarm_snooze_length", "alarms_on", "alarm_gets_louder", "alarm_ring_length",
     "wake_light_minutes", "sleep_timer", "wall_clock", "weather_source", "time_zone", "temperature_units", "ring_volume",
     "mute_led_brightness", "stop_word", "wake_tone_1", "bass", "treble", "clearer_speech",
+    "screen_skin", "screen_theme_mode", "screen_theme", "screen_font", "screen_clock_style", "screen_text_size", "screen_language",
     "spotify_connect", "airplay", "bluetooth_pairing", "call_volume", "phone_ring_sound",
     "intercom_drop_in", "intercom_do_not_disturb", "baby_monitor", "update_automatically",
 }

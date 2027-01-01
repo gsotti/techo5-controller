@@ -39,3 +39,13 @@ def test_the_settings_new_in_the_firmware():
     assert levels.level_of("spotify_bitrate") == INTERMEDIATE and levels.level_of("time_server") == EXPERT
     assert sections.section_for("time_zone") == "System" and sections.section_for("spotify_bitrate") == "Media & streaming"
     assert not sections.is_protected("time_zone")
+
+
+def test_how_the_screen_looks_is_simple():
+    # #13: the skin and the rest of the screen's look are what people set on a display first
+    for key in ("screen_skin", "screen_theme_mode", "screen_theme", "screen_font", "screen_clock_style",
+                "screen_text_size", "screen_language"):
+        assert levels.level_of(key) == SIMPLE, key
+        assert sections.section_for(key) == "Screen", key
+        assert not sections.is_protected(key), key
+    assert levels.level_of("screen_night_hours") == INTERMEDIATE
