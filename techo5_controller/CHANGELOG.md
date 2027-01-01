@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- Controller commit 11a4730: an offline device's "last seen" shows the real time again (it read as about
+  20800 days ago).
+
 ## 0.1.2
 
 - Controller commit fa47e9d: in Home Assistant's look the dashboard uses the panel's whole width and fits
