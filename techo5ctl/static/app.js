@@ -23,6 +23,8 @@ function applyTheme(t) {
   const link = document.getElementById('theme-ha');
   if (link) link.disabled = !(t === 'ha' || (t === 'auto' && inHomeAssistant));
 }
+// theme-ha.css trims what Home Assistant's own panel already shows (its title bar) only inside it.
+document.documentElement.classList.toggle('in-ha', inHomeAssistant);
 applyTheme(savedTheme);
 const state = { theme: savedTheme, level: savedLevel, ready: false, setup: false, user: null, via: null, devices: [], groups: [], live: false, toasts: [], modal: null, toc: [] };
 const subs = new Set();
@@ -264,6 +266,12 @@ function Nav({ route }) {
   const models = [...new Set(devices.filter((d) => !d.pending && d.model).map((d) => d.model))].sort();
   const drift = devices.reduce((n, d) => n + (d.drift_count || 0), 0);
   const pending = devices.filter((d) => d.pending).length;
+  // On a phone the tabs are one row that scrolls (theme-ha.css): keep the open tab in view.
+  const rail = useRef(null);
+  useEffect(() => {
+    const n = rail.current, a = n && n.querySelector('a.on');
+    if (a && n.scrollWidth > n.clientWidth) n.scrollLeft = a.offsetLeft - (n.clientWidth - a.offsetWidth) / 2;
+  }, [route.name]);
   const kids = (name) => {
     if (name === 'devices') return html`<ul class="toc">${devices.map((d) => { const on = route.name === 'device' && String(route.id) === String(d.id); return html`<li key=${d.id}>
       <a class=${cls(on && 'on')} href=${href('device', d.id)}><${Dot} on=${d.online} />${d.name}</a>${on && html`<${Toc} />`}</li>`; })}</ul>`;
@@ -273,7 +281,7 @@ function Nav({ route }) {
     if (name === 'fleet') return html`<${Toc} />`;
     return null;
   };
-  return html`<nav class="rail">${TABS.map(([name, child, title, blurb]) => {
+  return html`<nav class="rail" ref=${rail}>${TABS.map(([name, child, title, blurb]) => {
     const on = route.name === name || route.name === child;
     const pills = name === 'devices' && (pending || drift) ? html`<span class="pills">${pending ? html`<span class="pill warn">${pending} new</span>` : ''}${drift ? html`<span class="pill drift">${drift} drift</span>` : ''}</span>` : '';
     return html`<${Fragment} key=${name}><a class=${cls(on && 'on')} aria-current=${on && !route.id ? 'page' : undefined} href=${href(name)}>${pills}${title}<small>${blurb}</small></a>${on && kids(name)}</${Fragment}>`;
