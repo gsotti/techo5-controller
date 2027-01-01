@@ -140,9 +140,12 @@ function sourceScope(src) {
   const [t, ...rest] = src.split(':');
   return [t, rest.join(':')];
 }
-const ago = (iso) => {
-  if (!iso) return '';
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+// `t` is an ISO time or, as the API sends last_seen, Unix seconds (not the milliseconds Date takes).
+const ago = (t) => {
+  if (!t) return '';
+  const ms = typeof t === 'number' ? t * 1000 : new Date(t).getTime();
+  if (!Number.isFinite(ms)) return '';
+  const s = Math.max(0, (Date.now() - ms) / 1000);
   if (s < 90) return 'just now';
   if (s < 5400) return Math.round(s / 60) + ' min ago';
   if (s < 129600) return Math.round(s / 3600) + ' h ago';
