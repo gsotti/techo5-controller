@@ -1536,7 +1536,18 @@ function App() {
 (async () => {
   await initMock();
   render(html`<${App} />`, document.getElementById('app'));
-  try { const me = await api('GET', 'api/auth/me'); await startSession((me && (me.username || me.user)) || true, (me && me.via) || null); }
+  // The first call may stall (a frame still starting up, a proxy waking up): give it a few seconds,
+  // then ask again, instead of showing "Loading…" for good.
+  const whoAmI = async () => {
+    for (let i = 0; ; i++) {
+      let timer;
+      const late = new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error('timeout'), { late: true })), 6000); });
+      try { return await Promise.race([api('GET', 'api/auth/me'), late]); }
+      catch (e) { if (!e.late || i >= 4) throw e; }
+      finally { clearTimeout(timer); }
+    }
+  };
+  try { const me = await whoAmI(); await startSession((me && (me.username || me.user)) || true, (me && me.via) || null); }
   catch (e) {
     let setup = false;
     try { setup = !!(await api('GET', 'api/setup')).needed; } catch { /* older backend */ }

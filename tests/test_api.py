@@ -388,8 +388,9 @@ async def test_security_headers(tmp_path):
             h = (await client.get(path)).headers
             assert h["X-Frame-Options"] == "DENY" and h["X-Content-Type-Options"] == "nosniff"
             assert "frame-ancestors 'none'" in h["Content-Security-Policy"]
-        import base64, hashlib
-        digest = base64.b64encode(hashlib.sha256(b'{"imports":{}}').digest()).decode()
+        import base64, hashlib, re
+        served = re.search(r'<script type="importmap">(.*?)</script>', await (await client.get("/")).text(), re.S)[1]
+        digest = base64.b64encode(hashlib.sha256(served.encode()).digest()).decode()
         assert f"'sha256-{digest}'" in h["Content-Security-Policy"]
     finally:
         await client.close()
@@ -626,3 +627,18 @@ async def test_the_home_assistant_theme_is_served_and_off_by_default(tmp_path):
         assert r.status == 200 and "--accent: #03a9f4" in await r.text()
     finally:
         await client.close()
+
+
+def test_index_versions_every_file(tmp_path):
+    """A new version loads under new URLs, so a browser's cached app.js/api.js is never mixed in."""
+    import json, re
+    (tmp_path / "index.html").write_text(
+        '<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="theme-ha.css" id="theme-ha" disabled>\n'
+        '<script type="importmap">\n{ "imports": { "preact": "./vendor/preact.module.js", "x": "https://cdn.example/x.js" } }\n</script>\n'
+        '<script type="module" src="app.js"></script>')
+    out = api.index_html(tmp_path, "0.2.28")
+    assert 'href="app.css?v=0.2.28"' in out and 'href="theme-ha.css?v=0.2.28"' in out and 'src="app.js?v=0.2.28"' in out
+    imports = json.loads(re.search(r'<script type="importmap">(.*?)</script>', out, re.S)[1])["imports"]
+    assert imports == {"preact": "./vendor/preact.module.js?v=0.2.28", "x": "https://cdn.example/x.js",
+                       "./api.js": "./api.js?v=0.2.28", "./dev/mock.js": "./dev/mock.js?v=0.2.28"}
+    assert api.index_html(tmp_path / "missing", "1") is None

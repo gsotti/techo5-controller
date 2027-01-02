@@ -1527,13 +1527,44 @@ async def healthz(request):
     return web.json_response({"ok": True, "version": request.app["version"]})
 
 
-def _static_routes(app: web.Application, static_dir: Path) -> None:
-    index = static_dir / "index.html"
+_IMPORTMAP = re.compile(r'(<script type="importmap">)(.*?)(</script>)', re.S)
+# Modules app.js and api.js import by relative path; the import map sends them to the versioned URL too.
+_OWN_MODULES = ("./api.js", "./dev/mock.js")
 
+
+def index_html(static_dir: Path, version: str) -> str | None:
+    """index.html with ?v=<version> on every file it loads, the import map's targets included.
+
+    The dashboard's files keep fixed names, so a browser may hold an old app.js or api.js in its cache
+    (Home Assistant's frame does); a new version then comes with new URLs and the old copies are never used.
+    """
+    try:
+        text = (static_dir / "index.html").read_text()
+    except OSError:
+        return None
+    v = urllib.parse.quote(version, safe="")
+    text = re.sub(r'((?:src|href)=")(app\.js|app\.css|theme-ha\.css)"', lambda m: f'{m[1]}{m[2]}?v={v}"', text)
+
+    def versioned_map(m):
+        try:
+            data = json.loads(m[2])
+        except ValueError:
+            return m[0]
+        imports = data.setdefault("imports", {})
+        for name, target in list(imports.items()):
+            if isinstance(target, str) and target.startswith("./") and "?" not in target:
+                imports[name] = f"{target}?v={v}"
+        for name in _OWN_MODULES:
+            imports.setdefault(name, f"{name}?v={v}")
+        return m[1] + json.dumps(data, separators=(",", ":")) + m[3]
+    return _IMPORTMAP.sub(versioned_map, text, count=1)
+
+
+def _static_routes(app: web.Application, static_dir: Path, index: str | None) -> None:
     async def serve_index(request):
-        if not index.exists():
+        if index is None:
             raise web.HTTPNotFound(text="dashboard not built")
-        return web.FileResponse(index, headers={"Cache-Control": "no-cache"})
+        return web.Response(text=index, content_type="text/html", headers={"Cache-Control": "no-cache"})
     app.router.add_get("/", serve_index)
     if static_dir.is_dir():
         app.router.add_static("/", static_dir, follow_symlinks=False)
@@ -1557,16 +1588,13 @@ def frame_headers(frame_ancestors: str | None) -> tuple[str, str | None]:
     return value, xfo
 
 
-def _csp(static_dir: Path, frame_ancestors: str = "'none'") -> str:
+def _csp(index: str | None, frame_ancestors: str = "'none'") -> str:
     """Strict CSP; the one inline script (the import map) is allowed by its hash."""
     script = ["'self'"]
-    try:
-        m = re.search(r'<script type="importmap">(.*?)</script>', (static_dir / "index.html").read_text(), re.S)
-        if m:
-            digest = base64.b64encode(hashlib.sha256(m.group(1).encode()).digest()).decode()
-            script.append(f"'sha256-{digest}'")
-    except OSError:
-        pass
+    m = _IMPORTMAP.search(index or "")
+    if m:
+        digest = base64.b64encode(hashlib.sha256(m.group(2).encode()).digest()).decode()
+        script.append(f"'sha256-{digest}'")
     return ("default-src 'self'; script-src " + " ".join(script) + "; style-src 'self'; img-src 'self' data:; "
             "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
             f"frame-ancestors {frame_ancestors}")
@@ -1598,7 +1626,9 @@ def build_app(db, mgr=None, reconcile=None, *, version: str = "dev", ha_storage:
 
     static_dir = static_dir or Path(__file__).parent / "static"
     frames, xfo = frame_headers(frame_ancestors)
-    headers = {"Content-Security-Policy": _csp(static_dir, frames),
+    # "dev" (tests, a local run) changes with every start, so a reload after a restart gets fresh files.
+    index = index_html(static_dir, version if version != "dev" else f"dev-{int(time.time())}")
+    headers = {"Content-Security-Policy": _csp(index, frames),
                "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin"}
     if xfo:
@@ -1641,5 +1671,5 @@ def build_app(db, mgr=None, reconcile=None, *, version: str = "dev", ha_storage:
             t.cancel()
     app.on_startup.append(on_startup)
     app.on_shutdown.append(on_shutdown)
-    _static_routes(app, static_dir)
+    _static_routes(app, static_dir, index)
     return app
