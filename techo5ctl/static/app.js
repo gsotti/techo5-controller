@@ -259,6 +259,7 @@ const TABS = [
   ['fleet', null, 'Fleet', 'Defaults for every device'],
   ['groups', 'group', 'Groups', 'Rooms and nested groups'],
   ['firmware', null, 'Firmware', 'Builds offered to devices'],
+  ['backups', null, 'Backups', 'Settings, and the way back to Fire OS'],
   ['audit', null, 'Audit', 'Every write, newest first'],
   ['settings', null, 'Settings', 'Drift policy, Home Assistant'],
   ['models', 'model', 'Models', 'Per-model defaults'],
@@ -1034,6 +1035,12 @@ function DevicePage({ id }) {
   const d = devices.find((x) => String(x.id) === String(id));
   const [imports, setImports] = useState([]);
   useEffect(() => { api('GET', 'api/import/ha').then((r) => setImports(importEntries(r))).catch(() => {}); }, []);
+  useEffect(() => {
+    const card = sessionStorage.getItem('techo5ctl-scroll');
+    if (!card || !d) return;
+    sessionStorage.removeItem('techo5ctl-scroll');
+    setTimeout(() => { const el = document.getElementById(secId(card)); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 150);
+  }, [id, !!d]);
   if (!d) return html`<p class="muted pad">Device not found. <a href=${href('devices')}>Back to devices</a></p>`;
   const rename = async () => {
     const v = await ask({ title: 'Rename device', fields: [{ name: 'name', label: 'Name', value: d.name }], ok: 'Save', danger: false });
@@ -1049,9 +1056,9 @@ function DevicePage({ id }) {
       <label for="grp">Group</label><${GroupSelect} id="grp" value=${d.group_id} onChange=${assign} />
       <p class="note">Settings come from ${chain}; the most specific wins.</p></${DeviceCard}>
     <${DeviceCard} name="__key" title="Home Assistant key" sum="For adding the device to Home Assistant" store=${'device:' + d.id}><${HaKey} id=${d.id} /></${DeviceCard}>
-    <${DeviceCard} name="__firmware" title="Firmware" sum=${fwSum(d)} store=${'device:' + d.id}><${DeviceFirmware} d=${d} /></${DeviceCard}>
     <${DeviceCard} name="__backups" title="Backups" sum="Its settings, kept by the controller" store=${'device:' + d.id} lazy><${DeviceBackups} d=${d} /></${DeviceCard}>
     <${DeviceCard} name="__stock" title="Way back to Fire OS" sum="The installer's backup of this unit" store=${'device:' + d.id} lazy><${DeviceStock} d=${d} /></${DeviceCard}>
+    <${DeviceCard} name="__firmware" title="Firmware" sum=${fwSum(d)} store=${'device:' + d.id}><${DeviceFirmware} d=${d} /></${DeviceCard}>
     <${DeviceCard} name="__log" title="Log" sum=${d.online ? 'Live' : 'The last lines before it went offline'} store=${'device:' + d.id} lazy><${DeviceLog} id=${d.id} /></${DeviceCard}>`;
   return html`<${ScopeSettings} key=${'device' + d.id} type="device" id=${d.id} title=${title} sub=${sub}
     head=${html`<button type="button" class="quiet" onClick=${rename}>Rename</button>`} before=${before} />`;
@@ -1327,7 +1334,7 @@ function SettingsPage() {
   const opts = [['report', 'Report', 'Flag drift in the UI and let me choose: re-apply, or keep the device value as an override.'],
     ['enforce', 'Enforce', 'Re-apply the managed value automatically, 5 seconds after a device changes.']];
   return html`<${PageHead} title="Settings" />
-    <${Account} /><${Users} /><${Design} /><${AlertSettings} /><${BackupSettings} /><${StockOrphans} />
+    <${Account} /><${Users} /><${Design} /><${AlertSettings} />
     <fieldset><legend>Drift policy</legend><p class="note">What happens when a managed setting is changed on the device or from Home Assistant.</p>
       ${!policy ? html`<p class="muted">Loading…</p>` : opts.map(([v, t, d]) => html`<label class=${cls('radio', policy.drift_policy === v && 'sel')}>
         <input type="radio" name="drift" checked=${policy.drift_policy === v} onChange=${() => choose(v)} /><span><b>${t}</b><br /><span class="muted">${d}</span></span></label>`)}</fieldset>
@@ -1368,6 +1375,55 @@ function AlertSettings() {
   </fieldset>`;
 }
 
+// Every device's backups on one page: its newest settings backup and the installer's backup (the way
+// back to Fire OS), with the actions; the details stay on the device's page.
+function openDeviceCard(id, card) {
+  const k = 'techo5ctl-open-device:' + id;
+  putOpen(k, [...getOpen(k).filter((x) => x !== card), card]);
+  sessionStorage.setItem('techo5ctl-scroll', card);
+  location.hash = href('device', id);
+}
+
+function BackupsPage() {
+  const { devices } = useApp();
+  const [settings, setSettings] = useState(null);
+  const [stock, setStock] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const load = useCallback(async () => {
+    try {
+      const [a, b] = await Promise.all([api('GET', 'api/backups'), api('GET', 'api/stock')]);
+      setSettings(a); setStock(b.backups);
+    } catch (e) { fail(e); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const now = async (d) => {
+    setBusy(d.id);
+    try { const r = await api('POST', `api/devices/${enc(d.id)}/backups`, {}); toast(`${d.name}: ${r.unchanged ? 'nothing changed since the last backup' : 'backup kept'}`); load(); } catch (e) { fail(e); }
+    setBusy(null);
+  };
+  const live = devices.filter((d) => !d.pending);
+  if (!settings || !stock) return html`<${PageHead} title="Backups" /><p class="muted">Loading…</p>`;
+  const newest = (id) => settings.backups.find((b) => b.device_id === id);
+  const ways = (id) => stock.filter((b) => b.device_id === id);
+  const noWay = live.filter((d) => !ways(d.id).length).length;
+  const cfg = settings.config;
+  return html`<${PageHead} title="Backups" sub=${`${live.length} devices · settings ${cfg.auto ? `backed up every ${cfg.every_hours} h` : 'backed up by hand only'} · ${noWay ? `${noWay} without the way back to Fire OS` : 'the way back to Fire OS kept for every device'}`} />
+    <fieldset><legend>Devices</legend>
+      <p class="note"><b>Settings</b>: the device's settings file, taken by the controller, restored onto it or a replacement. <b>Way back to Fire OS</b>: the backup the installer made before TECHO5 went on the unit, uploaded from the computer that ran it.</p>
+      <div class="tblwrap"><table class="tbl"><thead><tr><th>Device</th><th>Settings</th><th>Way back to Fire OS</th></tr></thead><tbody>
+      ${live.map((d) => { const b = newest(d.id); const w = ways(d.id); return html`<tr key=${d.id}>
+        <td><span class=${cls('dot', d.online ? 'ok' : 'bad')}></span> <a href=${href('device', d.id)}><b>${d.name}</b></a><div class="muted">${d.model || '–'}</div></td>
+        <td>${b ? html`${when(b.confirmed_at)}<div class="muted">${b.reason === 'auto' ? 'automatic' : 'by hand'} · ${(b.size / 1024).toFixed(1)} kB</div>` : html`<span class="bad">none yet</span>`}
+          <div class="deckrow bk-acts"><button type="button" class="btn sm" disabled=${!d.online || busy === d.id} onClick=${() => now(d)}>${busy === d.id ? 'Working…' : 'Back up now'}</button>
+          <button type="button" class="link" onClick=${() => openDeviceCard(d.id, '__backups')}>Restore…</button></div></td>
+        <td>${w.length ? w.map((x) => html`<div key=${x.id}><b>${x.label || 'Backup ' + x.id}</b> · ${mbOf(x.total)}${x.sums === 'ok' ? html` · <span class="ok">checksums ok</span>` : x.sums ? html` · <span class="bad">${x.sums}</span>` : ''}
+              <div><a href=${`api/stock/${x.id}/file`} download>Download .tar</a></div></div>`)
+            : html`<span class="bad">not kept here</span><div><button type="button" class="link" onClick=${() => openDeviceCard(d.id, '__stock')}>Upload…</button></div>`}</td></tr>`; })}
+      </tbody></table></div></fieldset>
+    <${StockOrphans} /><${BackupSettings} />`;
+}
+
+// The settings of the automatic backups.
 // When the controller backs up the devices' settings on its own.
 function BackupSettings() {
   const [form, setForm] = useState(null);
@@ -1463,6 +1519,7 @@ function Page({ route }) {
     case 'device': return html`<${DevicePage} id=${route.id} />`;
     case 'audit': return html`<${AuditPage} />`;
     case 'firmware': return html`<${FirmwarePage} />`;
+    case 'backups': return html`<${BackupsPage} />`;
     case 'settings': return html`<${SettingsPage} />`;
     default: return html`<${DevicesPage} />`;
   }

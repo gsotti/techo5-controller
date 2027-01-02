@@ -275,3 +275,4 @@ progress{vertical-align:middle;width:8rem;accent-color:var(--accent)}
 .fwdev{padding:.3rem 0;border-bottom:1px solid var(--line)} .fwdev:last-child{border-bottom:0} .fwdev .deckrow{margin:.1rem 0 0;display:flex;gap:1.2rem;justify-content:flex-start} .fwdev .deckrow .link{padding:0}
 .pilotrow{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .2rem} .pilotrow code{margin-right:.8rem}
 label.btn{display:inline-flex;align-items:center;margin:0;border-radius:999px;min-height:var(--tap);cursor:pointer;color:var(--text)} label.btn.primary{color:var(--bg)} td.nowrap .link{margin-left:.7rem}
+.bk-acts{display:flex;gap:.8rem;align-items:center;margin:.3rem 0 0} .bk-acts .btn{width:auto}

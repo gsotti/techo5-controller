@@ -131,7 +131,7 @@ const mockLog = (d) => {
   for (let i = 0; i < 6; i++) lines.push({ seq: ++mockSeq, at: Date.now() / 1000 - (6 - i) * 7, level: i === 3 ? 'warn' : 'info', text: words[(mockSeq + i) % words.length] });
   return d.online ? lines : [{ seq: ++mockSeq, at: 1797100000, level: 'error', text: 'wifi: lost the access point' }, { seq: ++mockSeq, at: 1797100004, level: 'controller', text: 'the controller lost the connection' }];
 };
-let backupsMock = [{ id: 1, device_id: 'AA:BB:CC:00:00:01', device_name: 'Kitchen', model: 'cannoli', software: 'v1.0.106-custom.1', taken_at: 1797300000, confirmed_at: 1797390000, reason: 'auto', sha256: 'ab', size: 5123 }];
+let backupsMock = [{ id: 1, device_id: 'd1', device_name: 'kitchen-dot', model: 'cannoli', software: 'v1.0.106-custom.1', taken_at: 1797300000, confirmed_at: 1797390000, reason: 'auto', sha256: 'ab', size: 5123 }];
 let backupCfg = { auto: true, every_hours: 24, keep: 14 };
 let alertCfg = { webhook_url: '', after_minutes: 10, muted: [] };
 let rollout = { pilots: [], release_after_hours: null };
