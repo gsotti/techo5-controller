@@ -1607,6 +1607,10 @@ def build_app(db, mgr=None, reconcile=None, *, version: str = "dev", ha_storage:
     async def on_prepare(request, response):
         for k, v in headers.items():
             response.headers.setdefault(k, v)
+        # Dashboard files carry no version in their names: make browsers (and Home Assistant's frame)
+        # ask again every time, so an update never mixes an old app.js with a new api.js.
+        if not request.path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-cache")
     app.on_response_prepare.append(on_prepare)
 
     if mgr is not None:
