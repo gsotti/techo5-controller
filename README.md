@@ -41,6 +41,7 @@ Without Docker: `pip install -r requirements.txt`, point the `POSTGRES_*` variab
 | `INGRESS_TOKEN` | optional, at least 32 characters: signs in requests that carry it, for Home Assistant's sidebar through hass_ingress (below) |
 | `DISCOVERY` | `1` browses `_esphomelib._tcp` for TECHO5 devices |
 | `LOG_LEVEL` | `INFO`, `DEBUG`, ... |
+| `DEVICE_LOG_LEVEL` | how much of the devices' own logs the controller takes (in memory, the newest 2000 lines per device): `error`, `warn`, `info` (default), `debug` or `off` |
 
 ### Home Assistant app
 

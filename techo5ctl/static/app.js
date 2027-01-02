@@ -67,7 +67,7 @@ const loadDevicesSoon = debounce(loadDevices, 250);
 const loadGroupsSoon = debounce(loadGroups, 250);
 
 function onEvent(e) {
-  if (e.type === 'device' || e.type === 'drift' || e.type === 'reconcile') loadDevicesSoon();
+  if (e.type === 'device' || e.type === 'drift' || e.type === 'reconcile' || e.type === 'status' || e.type === 'alert') loadDevicesSoon();
   if (e.type === 'device') loadGroupsSoon();
   bus.emit(e);
 }
@@ -705,6 +705,71 @@ function WakeLibrary({ hide }) {
   </${Card}>`;
 }
 
+/* ------------------------------------------------- device: log, firmware, backups */
+const enc = encodeURIComponent;
+const mbOf = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(2)} GB` : `${(n / 1048576).toFixed(1)} MB`);
+const when = (t) => (t ? new Date(t * 1000).toLocaleString() : '–');
+const LOG_RANK = { controller: 0, error: 1, warn: 2, info: 3, config: 3, debug: 5, verbose: 6 };
+
+// The device's log as the controller keeps it (the newest 2000 lines, in memory): what it said before it
+// went offline, and live while it is online. Asked for every 2 s while the card is open.
+function DeviceLog({ id }) {
+  const [lines, setLines] = useState([]);
+  const [meta, setMeta] = useState(null);
+  const [paused, setPaused] = useState(false);
+  const [min, setMin] = useState('info');
+  const [needle, setNeedle] = useState('');
+  const last = useRef(0);
+  const pausedRef = useRef(false);
+  const box = useRef(null);
+  const stick = useRef(true);
+  pausedRef.current = paused;
+  useEffect(() => {
+    let dead = false; let timer;
+    last.current = 0; setLines([]);
+    const poll = async () => {
+      if (!pausedRef.current) {
+        try {
+          const r = await api('GET', `api/devices/${enc(id)}/logs?after=${last.current}&limit=${last.current ? 2000 : 1000}`);
+          if (dead) return;
+          setMeta(r);
+          if (r.lines.length) {
+            last.current = r.lines[r.lines.length - 1].seq;
+            setLines((l) => [...l, ...r.lines].slice(-2000));
+          }
+        } catch (e) { if (!dead && e.status !== 401) setMeta((m) => ({ ...(m || {}), error: e.message })); }
+      }
+      if (!dead) timer = setTimeout(poll, 2000);
+    };
+    poll();
+    return () => { dead = true; clearTimeout(timer); };
+  }, [id]);
+  useEffect(() => { if (stick.current && box.current) box.current.scrollTop = box.current.scrollHeight; }, [lines, min, needle]);
+  const n = needle.trim().toLowerCase();
+  const shown = lines.filter((l) => (LOG_RANK[l.level] ?? 3) <= LOG_RANK[min] && (!n || l.text.toLowerCase().includes(n)));
+  const text = () => shown.map((l) => `${new Date(l.at * 1000).toISOString()} ${l.level.toUpperCase()} ${l.text}`).join('\n');
+  const save = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text() + '\n'], { type: 'text/plain' }));
+    a.download = `techo5-log-${id}.txt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const t = (at) => new Date(at * 1000).toLocaleTimeString();
+  return html`<div class="logbar">
+      <select aria-label="Least level shown" value=${min} onChange=${(e) => setMin(e.target.value)}>
+        ${['error', 'warn', 'info', 'debug'].map((l) => html`<option value=${l}>${l === 'warn' ? 'warnings' : l === 'error' ? 'errors' : l} and above</option>`)}</select>
+      <input type="search" placeholder="Find" aria-label="Find in the log" value=${needle} onInput=${(e) => setNeedle(e.target.value)} />
+      <button type="button" class="quiet" onClick=${() => setPaused(!paused)}>${paused ? 'Resume' : 'Pause'}</button>
+      <button type="button" class="quiet" disabled=${!shown.length} onClick=${save}>Download</button></div>
+    <div class="devlog" ref=${box} role="log" onScroll=${(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40; }}>
+      ${shown.map((l) => html`<div key=${l.seq} class=${'ll ll-' + l.level}><span class="lt">${t(l.at)}</span>${l.text}</div>`)}
+      ${!shown.length && html`<div class="muted">${meta ? (lines.length ? 'Nothing at this level or with these words.' : 'No lines yet.') : 'Loading…'}</div>`}</div>
+    <p class="note">${meta && meta.error ? html`<span class="bad">${meta.error}</span> · ` : ''}${meta ? (meta.online ? 'Live' : 'Offline: the last lines before it went') : ''}${paused ? ' (paused)' : ''}.
+      The controller keeps the newest 2000 lines of each device in its memory only, from the level set by <code>DEVICE_LOG_LEVEL</code> (${meta ? meta.level : '…'}). They can name rooms and devices.</p>`;
+}
+
+// What the device says about updates, and the two things it can be asked.
 /* ----------------------------------------------------------------- pages */
 function PageHead({ title, sub, children }) {
   return html`<div class="tabhead">${children ? html`<div class="head-actions">${children}</div>` : html`<span></span>`}<h2>${title}</h2></div>${sub && html`<p class="lead">${sub}</p>`}`;
@@ -811,17 +876,19 @@ function DevicePage({ id }) {
   const before = html`<${DeviceCard} name="__group" title="Group" sum=${path || 'No group'} store=${'device:' + d.id}>
       <label for="grp">Group</label><${GroupSelect} id="grp" value=${d.group_id} onChange=${assign} />
       <p class="note">Settings come from ${chain}; the most specific wins.</p></${DeviceCard}>
-    <${DeviceCard} name="__key" title="Home Assistant key" sum="For adding the device to Home Assistant" store=${'device:' + d.id}><${HaKey} id=${d.id} /></${DeviceCard}>`;
+    <${DeviceCard} name="__key" title="Home Assistant key" sum="For adding the device to Home Assistant" store=${'device:' + d.id}><${HaKey} id=${d.id} /></${DeviceCard}>
+    <${DeviceCard} name="__log" title="Log" sum=${d.online ? 'Live' : 'The last lines before it went offline'} store=${'device:' + d.id} lazy><${DeviceLog} id=${d.id} /></${DeviceCard}>`;
   return html`<${ScopeSettings} key=${'device' + d.id} type="device" id=${d.id} title=${title} sub=${sub}
     head=${html`<button type="button" class="quiet" onClick=${rename}>Rename</button>`} before=${before} />`;
 }
 
 // A card of the device page that is not settings, kept open or shut as the setting cards are.
-function DeviceCard({ name, title, sum, store, children }) {
+// lazy: the contents exist only while the card is open (they ask the controller for data).
+function DeviceCard({ name, title, sum, store, lazy, children }) {
   const k = 'techo5ctl-open-' + store;
   const [open, setO] = useState(() => getOpen(k).includes(name));
   const toggle = (o) => { if (o === open) return; setO(o); const a = getOpen(k).filter((x) => x !== name); if (o) a.push(name); putOpen(k, a); };
-  return html`<${Card} name=${name} title=${title} sum=${sum} open=${open} onToggle=${toggle}>${children}</${Card}>`;
+  return html`<${Card} name=${name} title=${title} sum=${sum} open=${open} onToggle=${toggle}>${!lazy || open ? children : ''}</${Card}>`;
 }
 
 // The device's encryption key, for adding it to Home Assistant. Fetched only on "Show", never kept

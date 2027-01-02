@@ -10,6 +10,7 @@ import json
 import logging
 import math
 import re
+import time
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
@@ -151,6 +152,9 @@ def _device_row(app, d: dict, snap: dict) -> dict:
         "reconciled": bool(s.get("reconciled", False)),
         "drift_count": len(_drift_keys(app, d["id"])) if not d.get("pending") else 0,
         "last_seen": s.get("last_seen") or d.get("last_seen"),
+        # what the device says about updates now: {"firmware": {current, latest, in_progress, progress},
+        # "update_status": text, "free_space": kB}; empty while offline
+        "status": s.get("status") or {},
     }
 
 
@@ -974,6 +978,23 @@ async def firmware_fetch(request):
     if request.http_range.start in (None, 0):
         log.info("firmware %s/%s fetched by %s", arch, name, request.remote)
     return web.FileResponse(path, headers={"Content-Type": "application/octet-stream", "Cache-Control": "no-store"})
+
+
+# --- the devices' logs (devlogs.py) ------------------------------------------------------------------
+@routes.get("/api/devices/{id}/logs")
+async def device_logs(request):
+    """The device's log lines the controller kept (newest up to ?limit=, default 500) after ?after=seq."""
+    from . import devlogs
+    d = _need_device(request)
+    mgr = _need_mgr(request)
+    try:
+        after = int(request.query.get("after", 0))
+        limit = max(1, min(devlogs.MAX_LINES, int(request.query.get("limit", 500))))
+    except ValueError:
+        raise fail(400, "after and limit have to be numbers")
+    level = devlogs.level_from_env()
+    return web.json_response({"lines": mgr.logs.get(d["id"], after, limit), "online": mgr.is_online(d["id"]),
+                              "level": devlogs.LEVEL_NAMES.get(level, "off") if level is not None else "off"})
 
 
 # --- policy, audit, HA import -----------------------------------------------------------------------

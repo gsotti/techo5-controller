@@ -19,14 +19,21 @@ from aioesphomeapi import (
     APIClient, ButtonInfo, NumberInfo, NumberState, ReconnectLogic, SelectInfo, SelectState,
     SwitchInfo, SwitchState, TextInfo, TextState,
 )
-from aioesphomeapi.model import VoiceAssistantFeature
+from aioesphomeapi.model import (
+    LogLevel, SensorInfo, SensorState, TextSensorInfo, TextSensorState, UpdateCommand, UpdateInfo, UpdateState,
+    VoiceAssistantFeature,
+)
 
-from . import reconcile
+from . import devlogs, reconcile
 
 log = logging.getLogger("techo5ctl.devices")
 
 KINDS = {SwitchInfo: "switch", NumberInfo: "number", SelectInfo: "select", TextInfo: "text"}
 STATE_TYPES = (SwitchState, NumberState, SelectState, TextState)
+# What the controller follows besides settings, for the firmware page (echod feature/firmware, diag):
+# the update entity (versions, progress), its status line, and the free space in kB.
+STATUS_ENTITIES = {"firmware": UpdateInfo, "update_status": TextSensorInfo, "free_space": SensorInfo}
+STATUS_STATES = (UpdateState, TextSensorState, SensorState)
 _MODEL_CODENAME = re.compile(r"\(([^()]+)\)\s*$")
 
 # The wake words are not entities: like Home Assistant's own "Wake word" select, they are read and set
@@ -117,6 +124,27 @@ def map_entities(entities) -> tuple[list[dict], dict[str, tuple[int, str, int]],
     return settings, keymap, actions
 
 
+def map_status(entities) -> dict[str, tuple[int, int]]:
+    """The STATUS_ENTITIES a device has: {object_id: (entity key int, device_id int)}."""
+    out: dict[str, tuple[int, int]] = {}
+    for e in entities:
+        want = STATUS_ENTITIES.get(getattr(e, "object_id", ""))
+        if want is not None and isinstance(e, want):
+            out[e.object_id] = (e.key, getattr(e, "device_id", 0))
+    return out
+
+
+def status_value(state) -> Any:
+    """A followed entity's state as JSON: the update entity as a dict, the others as their value."""
+    if isinstance(state, UpdateState):
+        return {"current": state.current_version or None, "latest": state.latest_version or None,
+                "in_progress": bool(state.in_progress),
+                "progress": float(state.progress) if state.has_progress else None}
+    if isinstance(state, SensorState):
+        return None if state.missing_state else float(state.state)
+    return None if getattr(state, "missing_state", False) else str(state.state)
+
+
 class DeviceLink:
     def __init__(self, mgr: "DeviceManager", device_id: str, host: str, port: int, psk: str):
         self.mgr = mgr
@@ -138,6 +166,10 @@ class DeviceLink:
         self.wake_slots = 0
         self.wake_task: asyncio.Task | None = None
         self.model: str | None = None
+        self.status_keys: dict[str, tuple[int, int]] = {}   # STATUS_ENTITIES the device has
+        self.status: dict[str, Any] = {}                    # their last states
+        self.by_status: dict[tuple[int, int], str] = {}
+        self.stop_logs: Callable[[], None] | None = None
 
     async def start(self) -> None:
         self.client = APIClient(self.host, self.port, None, noise_psk=self.psk, client_info="techo5-controller")
@@ -165,10 +197,14 @@ class DeviceLink:
         log.info("%s: connect failed: %s", self.id, exc)
 
     async def _on_disconnect(self, expected: bool) -> None:
+        was = self.online
         self.online = False
         if self.wake_task:
             self.wake_task.cancel()
         self.reconciled = False
+        self.stop_logs = None
+        if was:
+            self.mgr.logs.mark(self.id, "the controller lost the connection" + ("" if not expected else " (closed)"))
         self.mgr.db.upsert_device(self.id, last_seen=time.time())
         self.mgr.emit_device(self.id)
 
@@ -179,12 +215,15 @@ class DeviceLink:
         self.services = {s.name: s for s in services}
         settings, self.keymap, self.actions = map_entities(entities)
         self.by_entity = {(dev, k): (key, kind) for key, (k, kind, dev) in self.keymap.items()}
+        self.status_keys, self.status = map_status(entities), {}
+        self.by_status = {(dev, k): name for name, (k, dev) in self.status_keys.items()}
         model = model_codename(info)
         self.model = model
         self.mgr.apply_info(self, info, model)
         self.reported = {}
         settings += await self._read_wake_config(info)
         self.client.subscribe_states(self._on_state)
+        self._subscribe_logs()
         self.online = True
         self.mgr.db.upsert_device(self.id, last_seen=time.time())
         self.mgr.emit_device(self.id)
@@ -258,8 +297,33 @@ class DeviceLink:
         self.mgr.emit({"type": "state", "device_id": self.id, "key": key, "value": str(value)})
         return True
 
+    # --- the device's log --------------------------------------------------------------------
+    def _subscribe_logs(self) -> None:
+        """Take the device's log (what Home Assistant's ESPHome integration can show too) into the
+        controller's buffer for this device (devlogs). Lines from before the subscription that the device
+        kept come first."""
+        level = devlogs.level_from_env()
+        if level is None or self.client is None:
+            return
+        self.mgr.logs.mark(self.id, "the controller connected")
+        try:
+            self.stop_logs = self.client.subscribe_logs(self._on_log, log_level=level)
+        except Exception as exc:  # noqa: BLE001
+            log.info("%s: no log subscription: %s", self.id, exc)
+
+    def _on_log(self, msg) -> None:
+        self.mgr.logs.add(self.id, int(getattr(msg, "level", LogLevel.LOG_LEVEL_INFO)), msg.message)
+
     # --- states -------------------------------------------------------------------------------
     def _on_state(self, state) -> None:
+        if isinstance(state, STATUS_STATES):
+            name = self.by_status.get((getattr(state, "device_id", 0), state.key))
+            if name is not None:
+                value = status_value(state)
+                if self.status.get(name, _MISSING) != value:
+                    self.status[name] = value
+                    self.mgr.emit({"type": "status", "device_id": self.id, "key": name, "value": value})
+                return
         if not isinstance(state, STATE_TYPES) or getattr(state, "missing_state", False):
             return
         hit = self.by_entity.get((getattr(state, "device_id", 0), state.key))
@@ -303,6 +367,15 @@ class DeviceLink:
         self.client.button_command(ent[0], device_id=ent[2])
         return True
 
+    def update(self, install: bool) -> bool:
+        """Ask the device's update entity to install what it offers, or to look again."""
+        ent = self.status_keys.get("firmware")
+        if not (self.online and self.client and ent):
+            return False
+        self.client.update_command(ent[0], UpdateCommand.INSTALL if install else UpdateCommand.CHECK,
+                                   device_id=ent[1])
+        return True
+
 
 _MISSING = object()
 
@@ -313,6 +386,7 @@ class DeviceManager:
         self.on_event = on_event or (lambda e: None)
         self._decrypt, self._encrypt = decrypt, encrypt
         self.links: dict[str, DeviceLink] = {}
+        self.logs = devlogs.DeviceLogs()
         # Run once a device is connected and reconciled (the wake word library's sync); errors are logged.
         self.after_connect: Callable[[str], Awaitable[Any]] | None = None
         self.hooks: set[asyncio.Task] = set()
@@ -383,6 +457,7 @@ class DeviceManager:
     async def remove(self, device_id: str) -> None:
         await self.forget_link(device_id)
         self.db.delete_device(device_id)
+        self.logs.drop(device_id)
         self.emit({"type": "device", "device_id": device_id, "removed": True})
 
     async def update_address(self, device_id: str, host: str, port: int) -> None:
@@ -408,6 +483,7 @@ class DeviceManager:
             self.links.pop(old, None)
             link.id = new_id
             self.links[new_id] = link
+            self.logs.rename(old, new_id)
             self.emit({"type": "device", "device_id": old, "removed": True, "renamed_to": new_id})
         self.db.upsert_device(link.id, **fields)
 
@@ -425,6 +501,7 @@ class DeviceManager:
                 "reconciled": bool(link and link.online and link.reconciled),
                 "pending": bool(d["pending"]), "drift_count": len(link.drift) if link else 0,
                 "last_seen": d["last_seen"],
+                "status": dict(link.status) if link and link.online else {},
             })
         return out
 
@@ -453,6 +530,15 @@ class DeviceManager:
 
     def host_of(self, device_id: str) -> str:
         return self.links[device_id].host
+
+    def status(self, device_id: str) -> dict[str, Any]:
+        """The followed entities' last states (firmware, update_status, free_space); empty offline."""
+        link = self.links.get(device_id)
+        return dict(link.status) if link and link.online else {}
+
+    async def update(self, device_id: str, install: bool) -> bool:
+        link = self.links.get(device_id)
+        return bool(link and link.update(install))
 
     def online_ids(self) -> list[str]:
         return [i for i, l in self.links.items() if l.online]
