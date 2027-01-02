@@ -118,7 +118,29 @@ const descendants = (gid) => {
 const devicesIn = (t, i) => devices.filter((d) => !d.pending && (
   t === 'fleet' || (t === 'model' && d.model === i) ||
   (t === 'group' && descendants(Number(i)).includes(d.group_id)) || (t === 'device' && d.id === i)));
-const snap = (d) => ({ ...d, reconciled: d.online, drift_count: driftKeys(d).length, last_seen: d.online ? new Date().toISOString() : '2026-12-12T18:02:11Z' });
+const snap = (d) => ({ ...d, reconciled: d.online, drift_count: driftKeys(d).length, last_seen: d.online ? new Date().toISOString() : '2026-12-12T18:02:11Z', status: statusOf(d) });
+// What a device says about updates (the firmware page, the device's Firmware card).
+const statusOf = (d) => (!d.online ? {} : {
+  firmware: { current: d.version, latest: d.model === 'biscuit' ? 'v1.0.107-custom.1' : d.version, in_progress: d.id === installing, progress: d.id === installing ? 42 : null },
+  update_status: 'installed v1.0.106-custom.1 on 2026-12-30', free_space: d.model === 'cannoli' ? 38000 : 412000 });
+let installing = null;
+let mockSeq = 0;
+const mockLog = (d) => {
+  const lines = [];
+  const words = ['wake word: okay nabu (0.93)', 'assistant: listening', 'assistant: reply 2.1 s', 'wifi: signal -61 dBm', 'update: checked, nothing new'];
+  for (let i = 0; i < 6; i++) lines.push({ seq: ++mockSeq, at: Date.now() / 1000 - (6 - i) * 7, level: i === 3 ? 'warn' : 'info', text: words[(mockSeq + i) % words.length] });
+  return d.online ? lines : [{ seq: ++mockSeq, at: 1797100000, level: 'error', text: 'wifi: lost the access point' }, { seq: ++mockSeq, at: 1797100004, level: 'controller', text: 'the controller lost the connection' }];
+};
+let backupsMock = [{ id: 1, device_id: 'AA:BB:CC:00:00:01', device_name: 'Kitchen', model: 'cannoli', software: 'v1.0.106-custom.1', taken_at: 1797300000, confirmed_at: 1797390000, reason: 'auto', sha256: 'ab', size: 5123 }];
+let backupCfg = { auto: true, every_hours: 24, keep: 14 };
+let alertCfg = { webhook_url: '', after_minutes: 10, muted: [] };
+let rollout = { pilots: [], release_after_hours: null };
+let removals = [];
+let stockMock = [{ id: 1, device_id: 'd1', device_name: 'kitchen-dot', model: 'biscuit', label: 'G090XX0000000001', note: 'before the first install', uploaded_at: 1797200000, uploaded_by: 'admin', total: 110100480, sums: null,
+  files: [{ path: 'boot_a.img', size: 16777216, sha256: 'ab' }, { path: 'boot_b.img', size: 16777216, sha256: 'cd' }, { path: 'preloader.img', size: 262144, sha256: 'ef' }, { path: 'home-assistant.key', size: 45, sha256: '01' }],
+  holds: ['the boot slots as the installer found them', 'the bootloader partitions: keep them, but never write them back by hand', 'the Home Assistant key'] },
+  { id: 2, device_id: 'gone', device_name: 'old-show', model: 'athena', label: 'G091XX0000000002', note: '', uploaded_at: 1797000000, uploaded_by: 'admin', total: 3758096384, sums: 'ok',
+  files: [{ path: 'partitions/p20-boot.img', size: 33554432, sha256: 'ab' }, { path: 'partitions/p21-system.img', size: 3221225472, sha256: 'cd' }], holds: ["Fire OS's boot and system (Show 8 2nd gen): the way back to Fire OS"] }];
 const driftKeys = (d) => Object.keys(reported[d.id] || {}).filter((k) => { const r = resolve(d, k); return r && r[0] !== reported[d.id][k]; });
 
 function reconcile(devs) {
@@ -224,7 +246,7 @@ const authed = () => sessionStorage.getItem('mock_auth') === '1' || new URLSearc
 
 let wakeLib = [{ key: 'hey_toaster', phrase: 'Hey Toaster', file: 'hey_toaster.tflite', size: 137984, added_at: 1797400000, on: [] }];
 const firmware = { autobuild: { at: '2026-12-15T21:00:00Z', result: 'ok', message: 'v1.0.106-sglabs.1 offered for arm-dot arm-brownie (release dot-v1.0.105, upstream 7f0c243c, fork 2af765f2)', version: 'v1.0.106-sglabs.1', release: 'dot-v1.0.105', upstream: '7f0c243c', fork: '2af765f2' }, public_key: 'bW9jay1wdWJsaWMta2V5LW1vY2stcHVibGljLWtleSE=', fetch_path: '/fetch/firmware', builds: [
-  { arch: 'arm-dot', version: 'v1.0.106-sglabs.1', notes: '', uploaded_at: 1797300000, binary: { sha256: 'ab'.repeat(32), size: 41877664 }, rootfs: { sha256: 'cd'.repeat(32), size: 43832173 } }] };
+  { arch: 'arm-dot', version: 'v1.0.106-sglabs.1', notes: '', uploaded_at: 1797300000, stage: 'pilot', pilot_since: 1797300000, previous: 'v1.0.105-sglabs.2', binary: { sha256: 'ab'.repeat(32), size: 41877664 }, rootfs: { sha256: 'cd'.repeat(32), size: 43832173 } }] };
 
 export async function handle(method, path, body) {
   await new Promise((r) => setTimeout(r, 60));
@@ -297,6 +319,20 @@ export async function handle(method, path, body) {
       });
     }
     if (c === 'actions') return ACTIONS;
+    if (c === 'stock') {
+      if (method === 'POST') { const n = { ...stockMock[0], id: Date.now(), device_id: dev.id, device_name: dev.name, label: 'G0MOCK', uploaded_at: Date.now() / 1000, note: body.get ? body.get('note') : '' }; stockMock = [n, ...stockMock]; return n; }
+      return { backups: stockMock.filter((x) => x.device_id === dev.id) };
+    }
+    if (c === 'logs') return { lines: Number(q.get('after') || 0) && !dev.online ? [] : mockLog(dev).filter((l) => l.seq > Number(q.get('after') || 0)), online: dev.online, level: 'info' };
+    if (c === 'update') { if (!dev.online) bad(409, 'the device is offline or has no update entity'); if (body.install) { installing = dev.id; emit({ type: 'status', device_id: dev.id }); } return ok(); }
+    if (c === 'backups') {
+      if (method === 'POST') { if (!dev.online) bad(409, 'the device is offline'); const b = { id: Date.now(), device_id: dev.id, device_name: dev.name, model: dev.model, software: dev.version, taken_at: Date.now() / 1000, confirmed_at: Date.now() / 1000, reason: 'manual', sha256: 'cd', size: 5200, unchanged: false }; backupsMock = [b, ...backupsMock]; return b; }
+      return { backups: backupsMock.filter((b) => b.device_id === dev.id), error: null, can: dev.online, config: backupCfg };
+    }
+    if (c === 'restore') {
+      if (!dev.online) bad(409, 'the device is offline');
+      return { lists: [{ title: 'This file would change', items: ['The speaker', 'Wake word', 'The screen'] }, { title: 'These will need entering again on this device:', items: ["Music Assistant's token"] }], notes: ['Settings the file does not name are left as they are.'], ...(body.apply ? { applied: true } : {}) };
+    }
   }
   if (a === 'groups') {
     if (!b) {
@@ -358,6 +394,20 @@ export async function handle(method, path, body) {
     return policy;
   }
   if (a === 'audit') return audit.slice(0, Number(q.get('limit') || 100));
+  if (a === 'stock') {
+    if (method === 'DELETE') { stockMock = stockMock.filter((x) => String(x.id) !== b); return { deleted: b }; }
+    return { backups: stockMock };
+  }
+  if (a === 'backups') {
+    if (b === 'config') { backupCfg = { ...backupCfg, ...body }; return backupCfg; }
+    if (method === 'DELETE') { backupsMock = backupsMock.filter((x) => String(x.id) !== b); return { deleted: b }; }
+    return { backups: backupsMock, config: backupCfg };
+  }
+  if (a === 'alerts') {
+    if (b === 'test') { if (!alertCfg.webhook_url) bad(400, 'set a webhook first'); return ok(); }
+    if (method === 'PUT') { if (body.webhook_url && !/^https?:\/\/./.test(body.webhook_url)) bad(400, 'the webhook has to be an http or https address'); alertCfg = { ...alertCfg, ...body }; return alertCfg; }
+    return { config: alertCfg, last_error: null, offline: devices.filter((x) => !x.pending && !x.online).map((x) => ({ id: x.id, name: x.name, since: 1797100000, minutes: 95, alerted: !!alertCfg.webhook_url, muted: alertCfg.muted.includes(x.id) })) };
+  }
   if (a === 'wakewords') {
     const status = (w) => {
       const live = devices.filter((x) => !x.pending);
@@ -365,7 +415,15 @@ export async function handle(method, path, body) {
         missing: [], unknown: live.filter((x) => !x.online).map((x) => x.id) };
     };
     const list = () => wakeLib.map(status);
-    if (method === 'DELETE') { wakeLib = wakeLib.filter((w) => w.key !== b); return { removed: b }; }
+    const rem = () => removals.map((r) => ({ ...r, still_on: [], unknown: devices.filter((x) => !x.pending && !x.online).map((x) => x.id) }));
+    if (method === 'DELETE' && b === 'removals') { removals = removals.filter((r) => r.key !== c); return { removals: rem() }; }
+    if (method === 'DELETE') {
+      const w = wakeLib.find((x) => x.key === b);
+      wakeLib = wakeLib.filter((x) => x.key !== b);
+      const from = q.get('devices') === '1';
+      if (from && w) removals = [...removals, { key: b, phrase: w.phrase, removed_at: Date.now() / 1000 }];
+      return { removed: b, from_devices: from, removed_on: from ? devices.filter((x) => x.online && !x.pending).map((x) => x.id) : [], failed: [], removals: rem() };
+    }
     if (method === 'POST') {
       const name = body && body.get ? (body.get('file') || {}).name || 'word.zip' : 'word.zip';
       const phrase = name.replace(/\.zip$/i, '').replace(/[_-]+/g, ' ');
@@ -374,10 +432,12 @@ export async function handle(method, path, body) {
       wakeLib = [...wakeLib.filter((w) => w.key !== key), { key, phrase, file: name.replace(/\.zip$/i, '.tflite'), size: 137984, added_at: Date.now() / 1000, on }];
       return { word: wakeLib[wakeLib.length - 1], installed: on.map((id) => ({ id, key, answer: `${phrase} (${key})` })), failed: [], words: list() };
     }
-    return { words: list(), max: 8 };
+    return { words: list(), removals: rem(), max: 8 };
   }
   if (a === 'firmware') {
     if (method === 'DELETE') { firmware.builds = firmware.builds.filter((x) => x.arch !== b); return { removed: b }; }
+    if (b === 'rollout') { rollout = { pilots: body.pilots.map((id) => ({ id, arch: 'arm-dot' })), release_after_hours: body.release_after_hours }; return rollout; }
+    if (c === 'release') { const x = firmware.builds.find((y) => y.arch === b); x.stage = 'all'; x.previous = null; return x; }
     if (method === 'POST') {
       const get = (k) => (body && body.get ? body.get(k) : '');
       if (!/^v?\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?(_[0-9A-Za-z.-]+)?$/.test(get('version'))) bad(400, 'the version has to be vX.Y.Z, optionally -prerelease and _build (e.g. v1.0.106-sglabs.1)');
@@ -389,8 +449,8 @@ export async function handle(method, path, body) {
       return build;
     }
     const devs = {};
-    devices.filter((x) => !x.pending).forEach((x) => { const k = { biscuit: 'arm-dot', radar: 'arm-dot', donut: 'arm-donut', brownie: 'arm-brownie', cannoli: 'arm-cannoli', athena: 'arm' }[x.model]; if (k) (devs[k] = devs[k] || []).push({ id: x.id, name: x.name, model: x.model, version: x.version, rootfs_key: x.model === 'athena' ? 'arm-athena' : k }); });
-    return { ...firmware, devices: devs };
+    devices.filter((x) => !x.pending).forEach((x) => { const k = { biscuit: 'arm-dot', radar: 'arm-dot', donut: 'arm-donut', brownie: 'arm-brownie', cannoli: 'arm-cannoli', athena: 'arm' }[x.model]; if (k) (devs[k] = devs[k] || []).push({ id: x.id, name: x.name, model: x.model, version: x.version, rootfs_key: x.model === 'athena' ? 'arm-athena' : k, online: x.online, pilot: rollout.pilots.some((p) => p.id === x.id), status: statusOf(x) }); });
+    return { ...firmware, rollout, devices: devs };
   }
   if (a === 'import' && b === 'ha') {
     return {
