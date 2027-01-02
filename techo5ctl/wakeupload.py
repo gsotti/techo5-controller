@@ -29,6 +29,7 @@ import secrets
 import socket
 import time
 import zipfile
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -95,8 +96,11 @@ def read_zip(data: bytes) -> WakeModel:
     return WakeModel(phrase.strip(), manifest, model, j.filename.rsplit("/", 1)[-1], m.filename.rsplit("/", 1)[-1])
 
 
-async def upload(mgr, device_id: str, host: str, wm: WakeModel, port: int = WEB_PORT) -> str:
-    """Send wm to one device; returns its answer ("Phrase (id)"). Raises UploadError."""
+@asynccontextmanager
+async def setup_session(mgr, device_id: str, host: str, port: int = WEB_PORT):
+    """A session on the device's setup page that the device let in from the API link (steps 1 to 3
+    above). Yields (session, base URL, session token, ssl argument for requests); closes the setup
+    page again afterwards if it was closed. Raises UploadError."""
     opened = False
     if not mgr.reported(device_id).get("setup_page"):
         if not await mgr.set_value(device_id, "setup_page", True):
@@ -132,20 +136,26 @@ async def upload(mgr, device_id: str, host: str, wm: WakeModel, port: int = WEB_
                 await asyncio.sleep(0.5)
             else:
                 raise UploadError("the device did not let the controller in")
-            form = aiohttp.FormData()
-            form.add_field("token", token)
-            form.add_field("manifest", wm.manifest, filename=wm.json_name, content_type="application/json")
-            form.add_field("model", wm.model, filename=wm.tflite_name, content_type="application/octet-stream")
-            r = await s.post(base + "/setup/wakeword", data=form, ssl=ssl)
-            text = (await r.text()).strip()
-            if r.status != 200:
-                raise UploadError(text or f"the device answered {r.status}")
-            return text
+            yield s, base, token, ssl
     except aiohttp.ClientError as exc:
         raise UploadError(f"cannot reach the setup page: {exc}") from exc
     finally:
         if opened:
             await mgr.set_value(device_id, "setup_page", False)
+
+
+async def upload(mgr, device_id: str, host: str, wm: WakeModel, port: int = WEB_PORT) -> str:
+    """Send wm to one device; returns its answer ("Phrase (id)"). Raises UploadError."""
+    async with setup_session(mgr, device_id, host, port) as (s, base, token, ssl):
+        form = aiohttp.FormData()
+        form.add_field("token", token)
+        form.add_field("manifest", wm.manifest, filename=wm.json_name, content_type="application/json")
+        form.add_field("model", wm.model, filename=wm.tflite_name, content_type="application/octet-stream")
+        r = await s.post(base + "/setup/wakeword", data=form, ssl=ssl)
+        text = (await r.text()).strip()
+        if r.status != 200:
+            raise UploadError(text or f"the device answered {r.status}")
+        return text
 
 
 # --- API install --------------------------------------------------------------------------------

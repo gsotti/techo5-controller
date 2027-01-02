@@ -5,6 +5,7 @@ import pytest_asyncio
 from aiohttp.test_utils import TestClient, TestServer
 
 from techo5ctl import api, auth, secrets, sqlite_import
+from techo5ctl.db import MIGRATIONS
 from tests.helpers_core import add_device, add_group, make_db, new_db
 
 pytestmark = pytest.mark.asyncio
@@ -125,7 +126,7 @@ def test_sqlite_import(tmp_path):
     assert not src.exists() and (tmp_path / "techo5ctl.db.migrated").exists()
     assert db.get_device("aabb")["group_id"] == 7 and db.group_chain(7) == [9, 7]
     assert db.scope_values("group", "7") == {"night_mode": True}
-    assert db.get_system("drift_policy") == "enforce" and db.schema_version() == 2
+    assert db.get_system("drift_policy") == "enforce" and db.schema_version() == len(MIGRATIONS)
     assert db.q("SELECT COUNT(*) FROM sessions")[0][0] == 0
     assert db.add_group("New", None) == 10 and db.audit("a", "fleet", "fleet", "k", None, None) == 42
     assert not sqlite_import.maybe_import(db, tmp_path / "techo5ctl.db")   # never twice

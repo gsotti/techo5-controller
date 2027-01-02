@@ -811,6 +811,65 @@ function DeviceFirmware({ d }) {
 }
 
 // Settings backups of this device, and restoring one onto it: its own, or another device's (a replacement).
+function DeviceBackups({ d }) {
+  const [data, setData] = useState(null);
+  const [all, setAll] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(null);      // {backup, lists, notes}
+  const load = useCallback(async () => {
+    try {
+      const [mine, every] = await Promise.all([api('GET', `api/devices/${enc(d.id)}/backups`), api('GET', 'api/backups')]);
+      setData(mine); setAll(every.backups);
+    } catch (e) { fail(e); }
+  }, [d.id]);
+  useEffect(() => { load(); }, [load]);
+  const now = async () => {
+    setBusy(true);
+    try { const r = await api('POST', `api/devices/${enc(d.id)}/backups`, {}); toast(r.unchanged ? 'Nothing changed since the last backup; it is marked current' : 'Backup kept'); load(); } catch (e) { fail(e); load(); }
+    setBusy(false);
+  };
+  const look = async (b) => {
+    setBusy(true); setPreview(null);
+    try { setPreview({ backup: b, ...(await api('POST', `api/devices/${enc(d.id)}/restore`, { backup_id: b.id })) }); } catch (e) { fail(e); }
+    setBusy(false);
+  };
+  const apply = async () => {
+    const b = preview.backup;
+    if (!(await confirmDlg(`Restore onto ${d.name}?`, `The settings from ${b.device_name || b.device_id} of ${when(b.taken_at)} replace the device's, and it restarts its software.`, 'Restore and restart'))) return;
+    setBusy(true);
+    try { await api('POST', `api/devices/${enc(d.id)}/restore`, { backup_id: b.id, apply: true }); toast(`${d.name}: restored, restarting`); setPreview(null); } catch (e) { fail(e); }
+    setBusy(false);
+  };
+  const del = async (b) => {
+    if (!(await confirmDlg('Delete this backup?', `${when(b.taken_at)}, ${b.reason}. It cannot be brought back.`, 'Delete'))) return;
+    try { await api('DELETE', `api/backups/${b.id}`); load(); } catch (e) { fail(e); }
+  };
+  if (!data) return html`<p class="muted">Loading…</p>`;
+  const others = all.filter((b) => b.device_id !== d.id);
+  const cfg = data.config;
+  return html`<p class="note">The device's settings file, as its setup page hands it over: without keys, tokens or passwords. ${cfg.auto ? `Taken on its own every ${cfg.every_hours} h, the newest ${cfg.keep} kept` : 'Automatic backups are off'} (Settings); ones taken here stay until deleted.</p>
+    ${data.error && html`<p class="bad">Last try ${when(data.error.at)}: ${data.error.error}</p>`}
+    <p><button type="button" class="btn primary" disabled=${busy || !data.can} onClick=${now}>${busy ? 'Working…' : 'Back up now'}</button>
+      ${!data.can && html` <span class="muted">${d.online ? 'Its firmware cannot let the controller in.' : 'Offline.'}</span>`}</p>
+    ${data.backups.length ? html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Taken</th><th>Software</th><th>Size</th><th></th></tr></thead><tbody>
+      ${data.backups.map((b) => html`<tr key=${b.id}><td>${when(b.taken_at)}<div class="muted">${b.reason === 'auto' ? 'automatic' : 'by hand'}${b.confirmed_at - b.taken_at > 60 ? `, still current ${when(b.confirmed_at)}` : ''}</div></td>
+        <td><code>${b.software || '–'}</code></td><td>${(b.size / 1024).toFixed(1)} kB</td>
+        <td class="nowrap"><a class="btn" href=${`api/backups/${b.id}/file`} download>Download</a>
+          <button type="button" class="btn" disabled=${busy || !data.can} onClick=${() => look(b)}>Restore…</button>
+          <button type="button" class="link danger" onClick=${() => del(b)}>Delete</button></td></tr>`)}</tbody></table></div>`
+      : html`<p class="muted">No backups of this device yet.</p>`}
+    ${others.length > 0 && html`<label for=${'rb-' + d.id}>Restore another device's backup onto this one</label>
+      <select id=${'rb-' + d.id} disabled=${busy || !data.can} onChange=${(e) => { const b = others.find((x) => String(x.id) === e.target.value); e.target.value = ''; if (b) look(b); }}>
+        <option value="">Choose a backup…</option>
+        ${others.map((b) => html`<option value=${b.id}>${b.device_name || b.device_id} (${b.model || '?'}) · ${when(b.taken_at)}</option>`)}</select>`}
+    ${preview && html`<div class="preview"><b>${preview.backup.device_name || preview.backup.device_id}, ${when(preview.backup.taken_at)}</b>
+      <p class="note">What ${d.name} says it would change:</p>
+      ${preview.lists.map((l) => html`<p>${l.title}</p><ul>${l.items.map((i) => html`<li>${i}</li>`)}</ul>`)}
+      ${preview.notes.map((n) => html`<p class="note">${n}</p>`)}
+      <p><button type="button" class="btn danger" disabled=${busy} onClick=${apply}>Restore and restart</button>
+        <button type="button" class="btn" onClick=${() => setPreview(null)}>Cancel</button></p></div>`}`;
+}
+
 /* ----------------------------------------------------------------- pages */
 function PageHead({ title, sub, children }) {
   return html`<div class="tabhead">${children ? html`<div class="head-actions">${children}</div>` : html`<span></span>`}<h2>${title}</h2></div>${sub && html`<p class="lead">${sub}</p>`}`;
@@ -919,6 +978,7 @@ function DevicePage({ id }) {
       <p class="note">Settings come from ${chain}; the most specific wins.</p></${DeviceCard}>
     <${DeviceCard} name="__key" title="Home Assistant key" sum="For adding the device to Home Assistant" store=${'device:' + d.id}><${HaKey} id=${d.id} /></${DeviceCard}>
     <${DeviceCard} name="__firmware" title="Firmware" sum=${fwSum(d)} store=${'device:' + d.id}><${DeviceFirmware} d=${d} /></${DeviceCard}>
+    <${DeviceCard} name="__backups" title="Backups" sum="Its settings, kept by the controller" store=${'device:' + d.id} lazy><${DeviceBackups} d=${d} /></${DeviceCard}>
     <${DeviceCard} name="__log" title="Log" sum=${d.online ? 'Live' : 'The last lines before it went offline'} store=${'device:' + d.id} lazy><${DeviceLog} id=${d.id} /></${DeviceCard}>`;
   return html`<${ScopeSettings} key=${'device' + d.id} type="device" id=${d.id} title=${title} sub=${sub}
     head=${html`<button type="button" class="quiet" onClick=${rename}>Rename</button>`} before=${before} />`;
@@ -1194,13 +1254,34 @@ function SettingsPage() {
   const opts = [['report', 'Report', 'Flag drift in the UI and let me choose: re-apply, or keep the device value as an override.'],
     ['enforce', 'Enforce', 'Re-apply the managed value automatically, 5 seconds after a device changes.']];
   return html`<${PageHead} title="Settings" />
-    <${Account} /><${Users} /><${Design} />
+    <${Account} /><${Users} /><${Design} /><${BackupSettings} />
     <fieldset><legend>Drift policy</legend><p class="note">What happens when a managed setting is changed on the device or from Home Assistant.</p>
       ${!policy ? html`<p class="muted">Loading…</p>` : opts.map(([v, t, d]) => html`<label class=${cls('radio', policy.drift_policy === v && 'sel')}>
         <input type="radio" name="drift" checked=${policy.drift_policy === v} onChange=${() => choose(v)} /><span><b>${t}</b><br /><span class="muted">${d}</span></span></label>`)}</fieldset>
     <fieldset><legend>Home Assistant import</legend><p class="note">PSKs found in Home Assistant's config entries. Pick one when adopting a device.</p>
       ${!imports ? html`<p class="muted">Loading…</p>` : imports.length === 0 ? html`<p class="muted">Nothing found. Mount Home Assistant's <code>.storage</code> and set <code>HA_STORAGE</code>.</p>`
         : html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Name</th><th>MAC</th><th>PSK</th></tr></thead><tbody>${imports.map((i) => html`<tr><td>${i.title || '–'}</td><td><code>${i.mac || '–'}</code></td><td><code>${i.psk ? i.psk.slice(0, 6) + '…' : '–'}</code></td></tr>`)}</tbody></table></div>`}</fieldset>`;
+}
+
+// When the controller backs up the devices' settings on its own.
+function BackupSettings() {
+  const [form, setForm] = useState(null);
+  useEffect(() => { api('GET', 'api/backups').then((r) => setForm(r.config)).catch(fail); }, []);
+  if (!form) return html`<fieldset><legend>Backups</legend><p class="muted">Loading…</p></fieldset>`;
+  const save = async (e) => {
+    e.preventDefault();
+    try { setForm(await api('PUT', 'api/backups/config', { auto: form.auto, every_hours: Number(form.every_hours), keep: Number(form.keep) })); toast('Saved'); } catch (ex) { fail(ex); }
+  };
+  return html`<fieldset><legend>Backups</legend>
+    <p class="note">Each device's settings file, taken over its setup page (without keys, tokens or passwords), kept encrypted in the database. On a device's page: back up now, download, or restore one onto it, its own or another device's.</p>
+    <form onSubmit=${save}>
+      <label class="check"><input type="checkbox" checked=${form.auto} onChange=${(e) => setForm({ ...form, auto: e.target.checked })} /> Back up every device on its own</label>
+      <label for="bk-every">Every how many hours</label>
+      <input id="bk-every" type="number" min="1" max="720" value=${form.every_hours} onInput=${(e) => setForm({ ...form, every_hours: e.target.value })} />
+      <label for="bk-keep">Automatic backups kept per device</label>
+      <input id="bk-keep" type="number" min="1" max="365" value=${form.keep} onInput=${(e) => setForm({ ...form, keep: e.target.value })} />
+      <p class="note">A backup equal to the newest one only marks that one as current, so a device whose settings do not change keeps its history.</p>
+      <p><button class="btn primary">Save</button></p></form></fieldset>`;
 }
 
 function Account() {

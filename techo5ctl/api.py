@@ -1157,6 +1157,118 @@ async def device_logs(request):
                               "level": devlogs.LEVEL_NAMES.get(level, "off") if level is not None else "off"})
 
 
+# --- settings backups (backups.py) -------------------------------------------------------------------
+def _backups(request):
+    b = request.app.get("backups")
+    if b is None:
+        raise fail(503, "no device link")
+    return b
+
+
+def _backup_id(request) -> int:
+    try:
+        return int(request.match_info["bid"])
+    except ValueError:
+        raise fail(404, "no such backup")
+
+
+@routes.get("/api/backups")
+async def backups_all(request):
+    """Every backup (any device, forgotten ones too: a replacement can take one), and the schedule."""
+    from . import backups
+    db = db_of(request)
+    return web.json_response({"backups": await asyncio.to_thread(backups.list_backups, db),
+                              "config": backups.config(db)})
+
+
+@routes.put("/api/backups/config")
+async def backups_config(request):
+    from . import backups
+    data = await body_of(request)
+    db = db_of(request)
+    old = backups.config(db)
+    try:
+        new = backups.set_config(db, data)
+    except ValueError as e:
+        raise fail(400, str(e))
+    db.audit(actor_of(request), "fleet", "fleet", "backup_schedule", old, new)
+    return web.json_response(new)
+
+
+@routes.get("/api/devices/{id}/backups")
+async def device_backups(request):
+    from . import backups
+    d = _need_device(request)
+    b = _backups(request)
+    return web.json_response({"backups": await asyncio.to_thread(backups.list_backups, db_of(request), d["id"]),
+                              "error": b.errors.get(d["id"]), "can": b.can(d["id"]),
+                              "config": backups.config(db_of(request))})
+
+
+@routes.post("/api/devices/{id}/backups")
+async def device_backup_now(request):
+    from . import backups
+    d = _need_device(request)
+    try:
+        row = await _backups(request).take(d["id"], "manual")
+    except backups.BackupError as e:
+        raise fail(409, str(e))
+    db_of(request).audit(actor_of(request), "device", d["id"], "backup", None, row["id"],
+                         {"unchanged": row["unchanged"], "sha256": row["sha256"]})
+    return web.json_response(row)
+
+
+@routes.get("/api/backups/{bid}/file")
+async def backup_file(request):
+    from . import backups
+    got = await asyncio.to_thread(backups.get_backup, db_of(request), _backup_id(request))
+    if got is None:
+        raise fail(404, "no such backup")
+    row, data = got
+    db_of(request).audit(actor_of(request), "device", row["device_id"], "backup_download", None, row["id"])
+    stamp = time.strftime("%Y%m%d-%H%M", time.localtime(row["taken_at"]))
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", f"techo5-settings-{row['device_name'] or row['device_id']}-{stamp}.json")
+    return web.Response(body=data, content_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+@routes.delete("/api/backups/{bid}")
+async def backup_delete(request):
+    from . import backups
+    bid = _backup_id(request)
+    got = await asyncio.to_thread(backups.get_backup, db_of(request), bid)
+    if got is None or not await asyncio.to_thread(backups.delete_backup, db_of(request), bid):
+        raise fail(404, "no such backup")
+    db_of(request).audit(actor_of(request), "device", got[0]["device_id"], "backup_delete", bid, None)
+    return web.json_response({"deleted": bid})
+
+
+@routes.post("/api/devices/{id}/restore")
+async def device_restore(request):
+    """{"backup_id": n, "apply": false}: what the backup would change on this device, as the device says.
+    With "apply": true it is applied, and the device restarts its daemon."""
+    from . import backups
+    d = _need_device(request)
+    data = await body_of(request)
+    try:
+        bid = int(data.get("backup_id"))
+    except (TypeError, ValueError):
+        raise fail(400, "backup_id has to be a backup's id")
+    got = await asyncio.to_thread(backups.get_backup, db_of(request), bid)
+    if got is None:
+        raise fail(404, "no such backup")
+    row, file = got
+    apply = bool(data.get("apply"))
+    try:
+        result = await _backups(request).restore(d["id"], file, apply)
+    except backups.BackupError as e:
+        raise fail(409, str(e))
+    if apply:
+        db_of(request).audit(actor_of(request), "device", d["id"], "restore", None, bid,
+                             {"from_device": row["device_id"], "taken_at": row["taken_at"]})
+    return web.json_response(result)
+
+
 # --- policy, audit, HA import -----------------------------------------------------------------------
 @routes.get("/api/policy")
 async def get_policy(request):
