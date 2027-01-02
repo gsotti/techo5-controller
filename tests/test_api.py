@@ -571,7 +571,7 @@ async def test_wake_word_library(env, monkeypatch):
         f.add_field("file", b.getvalue(), filename="hey.zip", content_type="application/zip")
         return f
 
-    assert (await (await c.get("/api/wakewords")).json()) == {"words": [], "max": 8}
+    assert (await (await c.get("/api/wakewords")).json()) == {"words": [], "removals": [], "max": 8}
     r = await c.post("/api/wakewords", data=form())
     assert r.status == 200
     res = await r.json()

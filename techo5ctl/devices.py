@@ -528,6 +528,11 @@ class DeviceManager:
             return None
         return set(link.wake)
 
+    def wake_id(self, device_id: str, phrase: str) -> str | None:
+        """The id of the wake word a connected device offers under phrase."""
+        link = self.links.get(device_id)
+        return link.wake.get(phrase) if link and link.online and link.wake else None
+
     def host_of(self, device_id: str) -> str:
         return self.links[device_id].host
 

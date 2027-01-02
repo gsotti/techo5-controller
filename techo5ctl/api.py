@@ -784,10 +784,39 @@ def _wake_status(request) -> list[dict]:
     return words
 
 
+def _wake_removals(request) -> list[dict]:
+    """The removal list: each phrase, with the devices that still have it or can't be told."""
+    from .wakelib import REMOVE_ACTION
+    db, mgr, lib = db_of(request), request.app["mgr"], request.app["wake_library"]
+    out = []
+    for key, r in sorted(lib.removals().items(), key=lambda kv: kv[1].get("removed_at", 0)):
+        row = {"key": key, "phrase": r["phrase"], "removed_at": r.get("removed_at"), "still_on": [], "unknown": []}
+        for d in db.list_devices():
+            if d.get("pending"):
+                continue
+            have = mgr.wake_phrases(d["id"]) if mgr is not None else None
+            if have is None or not mgr.has_action(d["id"], REMOVE_ACTION):
+                row["unknown"].append(d["id"])
+            elif r["phrase"] in have:
+                row["still_on"].append(d["id"])
+        out.append(row)
+    return out
+
+
 @routes.get("/api/wakewords")
 async def wakewords_list(request):
     from .wakelib import MAX_WORDS
-    return web.json_response({"words": _wake_status(request), "max": MAX_WORDS})
+    return web.json_response({"words": _wake_status(request), "removals": _wake_removals(request), "max": MAX_WORDS})
+
+
+async def _sync_online(request) -> list[dict]:
+    """Run the library's sync on every online device (3 at a time); each device's result."""
+    mgr, syncer, gate = request.app["mgr"], request.app["wake_sync"], asyncio.Semaphore(3)
+
+    async def one(did):
+        async with gate:
+            return {"id": did, **await syncer.sync(mgr, did)}
+    return list(await asyncio.gather(*(one(did) for did in mgr.online_ids()))) if mgr is not None else []
 
 
 @routes.post("/api/wakewords")
@@ -819,17 +848,38 @@ async def wakewords_add(request):
 
 @routes.delete("/api/wakewords/{key}")
 async def wakewords_remove(request):
+    """Take a word out of the library. With ?devices=1 the devices are asked to remove it too: the online
+    ones now, the others when they connect."""
     lib, key = request.app["wake_library"], request.match_info["key"]
+    from_devices = request.query.get("devices") in ("1", "true", "yes")
     try:
         old = next((w for w in lib.list() if w.key == key), None)
         gone = await asyncio.to_thread(lib.remove, key)
+        if old is not None and from_devices:
+            await asyncio.to_thread(lib.mark_removed, key, old.phrase)
     except ValueError as e:
         raise fail(400, str(e))
     if not gone:
         raise fail(404, "no such wake word in the library")
+    results = await _sync_online(request) if from_devices else []
+    removed = [r["id"] for r in results if any(x["key"] == key for x in r["removed"])]
+    failed = [{"id": r["id"], "error": x["error"]} for r in results for x in r["failed"] if x["key"] == key]
     db_of(request).audit(actor_of(request), "fleet", "fleet", "wake_word_library_remove",
-                         old.phrase if old else key, None, {"key": key})
-    return web.json_response({"removed": key})
+                         old.phrase if old else key, None,
+                         {"key": key, "from_devices": from_devices, "removed_on": removed,
+                          "failed": [f["id"] for f in failed]})
+    return web.json_response({"removed": key, "from_devices": from_devices, "removed_on": removed, "failed": failed,
+                              "removals": _wake_removals(request)})
+
+
+@routes.delete("/api/wakewords/removals/{key}")
+async def wakewords_keep(request):
+    """Stop asking the devices to remove a word."""
+    lib, key = request.app["wake_library"], request.match_info["key"]
+    if not await asyncio.to_thread(lib.unmark_removed, key):
+        raise fail(404, "that word is not being removed")
+    db_of(request).audit(actor_of(request), "fleet", "fleet", "wake_word_removal_stopped", key, None, {"key": key})
+    return web.json_response({"removals": _wake_removals(request)})
 
 
 async def _wake_after_connect(app, device_id: str) -> None:

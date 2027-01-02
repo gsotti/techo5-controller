@@ -83,7 +83,7 @@ def test_sync_installs_only_what_a_device_lacks(syncer, monkeypatch):
     monkeypatch.setattr(wakeupload, "install", install)
     r = asyncio.run(syncer.sync(mgr, "a"))
     assert seen == [("a", "echo-german", "http://ctl:8790")]
-    assert r == {"installed": [{"key": "echo_german", "answer": "echo-german (echo_german)"}], "failed": []}
+    assert r == {"installed": [{"key": "echo_german", "answer": "echo-german (echo_german)"}], "removed": [], "failed": []}
     assert mgr.refreshed == ["a"] and syncer.offers._by == {}      # tokens dropped afterwards
 
 
@@ -93,11 +93,11 @@ def test_sync_leaves_out_offline_devices_and_ones_without_the_action(syncer, mon
     mgr.phrases = {"a": set(), "b": set()}
     mgr.online, mgr.actions = {"b"}, {"a"}
     monkeypatch.setattr(wakeupload, "install", lambda *a: pytest.fail("nothing to install"))
-    assert asyncio.run(syncer.sync(mgr, "a")) == {"installed": [], "failed": []}   # offline
-    assert asyncio.run(syncer.sync(mgr, "b")) == {"installed": [], "failed": []}   # no install action
+    assert asyncio.run(syncer.sync(mgr, "a")) == {"installed": [], "removed": [], "failed": []}   # offline
+    assert asyncio.run(syncer.sync(mgr, "b")) == {"installed": [], "removed": [], "failed": []}   # no install action
     mgr.online.add("a")
     mgr.phrases["a"] = None                                                         # no voice configuration
-    assert asyncio.run(syncer.sync(mgr, "a")) == {"installed": [], "failed": []}
+    assert asyncio.run(syncer.sync(mgr, "a")) == {"installed": [], "removed": [], "failed": []}
 
 
 def test_sync_reports_a_device_that_refuses(syncer, monkeypatch):
@@ -109,5 +109,5 @@ def test_sync_reports_a_device_that_refuses(syncer, monkeypatch):
         raise UploadError("no room")
     monkeypatch.setattr(wakeupload, "install", install)
     r = asyncio.run(syncer.sync(mgr, "a"))
-    assert r == {"installed": [], "failed": [{"key": "hey_toaster", "error": "no room"}]}
+    assert r == {"installed": [], "removed": [], "failed": [{"key": "hey_toaster", "error": "no room"}]}
     assert mgr.refreshed == [] and syncer.offers._by == {}

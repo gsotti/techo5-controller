@@ -681,9 +681,21 @@ function WakeLibrary({ hide }) {
     setBusy(false);
   };
   const remove = async (w) => {
-    if (!(await confirmDlg(`Remove ${w.phrase} from the library?`, 'The controller stops installing it. Devices that have it keep it; remove it there on the device page if needed.', 'Remove'))) return;
-    try { await api('DELETE', `api/wakewords/${encodeURIComponent(w.key)}`); load(); } catch (ex) { fail(ex); }
+    const v = await ask({ title: `Remove ${w.phrase} from the library?`, message: 'The controller stops installing it.', ok: 'Remove',
+      fields: [{ name: 'where', label: 'And on the devices', type: 'select', value: 'devices', options: [
+        { value: 'devices', label: 'Remove it from every device too (offline ones when they connect)' },
+        { value: 'keep', label: 'Leave it on the devices that have it' }] }] });
+    if (!v) return;
+    try {
+      const r = await api('DELETE', `api/wakewords/${encodeURIComponent(w.key)}${v.where === 'devices' ? '?devices=1' : ''}`);
+      if (r.from_devices) toast(`${w.phrase}: removed from ${r.removed_on.length}${r.failed.length ? `, refused by ${r.failed.length}: ${r.failed.map((f) => `${name(f.id)} (${f.error})`).join(', ')}` : ''}`, r.failed.length ? 'error' : 'info');
+      load();
+    } catch (ex) { fail(ex); }
   };
+  const keep = async (r) => {
+    try { await api('DELETE', `api/wakewords/removals/${encodeURIComponent(r.key)}`); load(); } catch (ex) { fail(ex); }
+  };
+  const removals = (lib && lib.removals) || [];
   const words = (lib && lib.words) || [];
   const status = (w) => {
     const parts = [`on ${w.have.length}`];
@@ -697,6 +709,12 @@ function WakeLibrary({ hide }) {
       ${words.map((w) => html`<tr key=${w.key}><td>${w.phrase}<div class="muted">${w.file}</div></td><td>${status(w)}</td>
         <td><button class="btn" onClick=${() => remove(w)}>Remove</button></td></tr>`)}</tbody></table></div>`
       : lib && html`<p class="muted">No words in the library yet.</p>`}
+    ${removals.length > 0 && html`<p><b>Being removed from the devices</b></p>
+      <p class="note">Each device that has one of these is asked to remove it when it connects. A word one of its wake word slots listens for stays until another is chosen; built-in words are never removed.</p>
+      <div class="tblwrap"><table class="tbl"><thead><tr><th>Phrase</th><th>Still on</th><th></th></tr></thead><tbody>
+      ${removals.map((r) => html`<tr key=${r.key}><td>${r.phrase}</td>
+        <td>${r.still_on.length ? r.still_on.map(name).join(', ') : html`<span class="ok">none of the online devices</span>`}${r.unknown.length ? html`<div class="muted">${r.unknown.length} offline or without removal: ${r.unknown.map(name).join(', ')}</div>` : ''}</td>
+        <td><button class="btn" onClick=${() => keep(r)}>Stop removing</button></td></tr>`)}</tbody></table></div>`}
     <form onSubmit=${add}>
       <label for="wz-lib">Wake word .zip</label>
       <input id="wz-lib" type="file" accept=".zip,application/zip" onChange=${(e) => setFile(e.target.files[0] || null)} />
