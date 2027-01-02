@@ -1,7 +1,7 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'preact/hooks';
 import htm from 'htm';
-import { api, upload, initMock, connectEvents, setUnauthorizedHandler } from './api.js';
+import { api, upload, uploadWithProgress, initMock, connectEvents, setUnauthorizedHandler } from './api.js';
 
 const html = htm.bind(h);
 
@@ -870,6 +870,78 @@ function DeviceBackups({ d }) {
         <button type="button" class="btn" onClick=${() => setPreview(null)}>Cancel</button></p></div>`}`;
 }
 
+// The backup the installer made before TECHO5 went on the unit (Fire OS's partitions): kept here as well.
+function StockRows({ list, onChange, showDevice }) {
+  const [open, setOpen] = useState(null);
+  const del = async (b) => {
+    if (!(await confirmDlg('Delete this installer backup?', `${b.label || 'Backup ' + b.id}, ${mbOf(b.total)}. If no other copy exists, the way back to Fire OS for this unit is gone with it.`, 'Delete'))) return;
+    try { await api('DELETE', `api/stock/${b.id}`); onChange(); } catch (e) { fail(e); }
+  };
+  return html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Backup</th><th>Size</th><th></th></tr></thead><tbody>
+    ${list.map((b) => html`<tr key=${b.id}><td><b>${b.label || 'Backup ' + b.id}</b>${showDevice && html` · ${b.device_name || b.device_id}`}
+        <div class="muted">${when(b.uploaded_at)} by ${b.uploaded_by}${b.note ? ` · ${b.note}` : ''}</div>
+        ${b.holds.length > 0 && html`<div class="small">${b.holds.join('; ')}</div>`}
+        ${b.sums && html`<div class=${b.sums === 'ok' ? 'small ok' : 'small bad'}>SHA256SUMS: ${b.sums === 'ok' ? 'every file checks out' : b.sums}</div>`}
+        ${open === b.id && html`<ul class="small">${b.files.map((f) => html`<li><a href=${`api/stock/${b.id}/file?path=${enc(f.path)}`} download><code>${f.path}</code></a> ${mbOf(f.size)}</li>`)}</ul>`}</td>
+      <td class="nowrap">${mbOf(b.total)}<div class="muted">${b.files.length} files</div></td>
+      <td class="nowrap"><a class="btn" href=${`api/stock/${b.id}/file`} download>Download .tar</a>
+        <button type="button" class="link" onClick=${() => setOpen(open === b.id ? null : b.id)}>${open === b.id ? 'Hide files' : 'Files'}</button>
+        <button type="button" class="link danger" onClick=${() => del(b)}>Delete</button></td></tr>`)}</tbody></table></div>`;
+}
+
+function DeviceStock({ d }) {
+  const [list, setList] = useState(null);
+  const [note, setNote] = useState('');
+  const [prog, setProg] = useState(null);       // [sent, total] while uploading
+  const folder = useRef(null);
+  const archive = useRef(null);
+  const load = useCallback(async () => {
+    try { setList((await api('GET', `api/devices/${enc(d.id)}/stock`)).backups); } catch (e) { fail(e); }
+  }, [d.id]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (folder.current) folder.current.setAttribute('webkitdirectory', ''); }, [list]);
+  const send = async (files, asArchive) => {
+    if (!files.length) return;
+    const form = new FormData();
+    form.append('note', note);
+    for (const f of files) form.append(asArchive ? 'archive' : 'file', f, asArchive ? f.name : (f.webkitRelativePath || f.name));
+    setProg([0, [...files].reduce((n, f) => n + f.size, 0)]);
+    try {
+      const r = await uploadWithProgress(`api/devices/${enc(d.id)}/stock`, form, (a, b) => setProg([a, b]));
+      toast(`${r.label || 'Backup'}: ${r.files.length} files kept${r.sums === 'ok' ? ', checksums match' : ''}`);
+      setNote(''); load();
+    } catch (e) { fail(e); }
+    setProg(null);
+    if (folder.current) folder.current.value = '';
+    if (archive.current) archive.current.value = '';
+  };
+  if (!list) return html`<p class="muted">Loading…</p>`;
+  return html`<p class="note">The backup the installer made of this unit before TECHO5 went on it: Fire OS's partitions, the way back to Amazon's software (and the speaker tuning and the Home Assistant key). It is on the computer that ran the installer, in <code>${'backups/<serial>'}</code>; keep a copy here too. Kept encrypted; each download is in the audit. Writing one back goes as the installer's guide says, from TWRP or fastboot, not from here.</p>
+    ${list.length ? html`<${StockRows} list=${list} onChange=${load} />` : html`<p class="muted">None kept for this device yet.</p>`}
+    <label for=${'sn-' + d.id}>Note (optional)</label>
+    <input id=${'sn-' + d.id} value=${note} maxlength="2000" placeholder="e.g. before the first install, Fire OS 6.5.7.5" onInput=${(e) => setNote(e.target.value)} />
+    <div class="btns">
+      <label class="btn primary">Upload the folder…<input ref=${folder} type="file" multiple hidden disabled=${!!prog} onChange=${(e) => send(e.target.files, false)} /></label>
+      <label class="btn">Upload a .zip or .tar…<input ref=${archive} type="file" hidden accept=".zip,.tar,.gz,.tgz,.xz,.bz2" disabled=${!!prog} onChange=${(e) => send(e.target.files, true)} /></label>
+    </div>
+    ${prog && html`<p><progress max=${prog[1] || 1} value=${prog[0]}></progress> ${mbOf(prog[0])} of ${mbOf(prog[1])}${prog[0] >= prog[1] ? ', encrypting…' : ''}</p>`}
+    <p class="small muted">Choose the unit's own folder (the one named by its serial). Several GB take a while; behind a proxy with an upload limit, copy it to the controller and run <code>${`python -m techo5ctl.stock add --device ${d.id} <folder>`}</code> in its container.</p>`;
+}
+
+function StockOrphans() {
+  const { devices } = useApp();
+  const [list, setList] = useState([]);
+  const load = useCallback(async () => {
+    try { setList((await api('GET', 'api/stock')).backups); } catch (e) { fail(e); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const gone = list.filter((b) => !devices.some((x) => x.id === b.device_id));
+  if (!gone.length) return null;
+  return html`<fieldset><legend>Installer backups of removed devices</legend>
+    <p class="note">Kept when a device is removed: they are still its way back to Fire OS.</p>
+    <${StockRows} list=${gone} onChange=${load} showDevice /></fieldset>`;
+}
+
 /* ----------------------------------------------------------------- pages */
 function PageHead({ title, sub, children }) {
   return html`<div class="tabhead">${children ? html`<div class="head-actions">${children}</div>` : html`<span></span>`}<h2>${title}</h2></div>${sub && html`<p class="lead">${sub}</p>`}`;
@@ -979,6 +1051,7 @@ function DevicePage({ id }) {
     <${DeviceCard} name="__key" title="Home Assistant key" sum="For adding the device to Home Assistant" store=${'device:' + d.id}><${HaKey} id=${d.id} /></${DeviceCard}>
     <${DeviceCard} name="__firmware" title="Firmware" sum=${fwSum(d)} store=${'device:' + d.id}><${DeviceFirmware} d=${d} /></${DeviceCard}>
     <${DeviceCard} name="__backups" title="Backups" sum="Its settings, kept by the controller" store=${'device:' + d.id} lazy><${DeviceBackups} d=${d} /></${DeviceCard}>
+    <${DeviceCard} name="__stock" title="Way back to Fire OS" sum="The installer's backup of this unit" store=${'device:' + d.id} lazy><${DeviceStock} d=${d} /></${DeviceCard}>
     <${DeviceCard} name="__log" title="Log" sum=${d.online ? 'Live' : 'The last lines before it went offline'} store=${'device:' + d.id} lazy><${DeviceLog} id=${d.id} /></${DeviceCard}>`;
   return html`<${ScopeSettings} key=${'device' + d.id} type="device" id=${d.id} title=${title} sub=${sub}
     head=${html`<button type="button" class="quiet" onClick=${rename}>Rename</button>`} before=${before} />`;
@@ -1254,7 +1327,7 @@ function SettingsPage() {
   const opts = [['report', 'Report', 'Flag drift in the UI and let me choose: re-apply, or keep the device value as an override.'],
     ['enforce', 'Enforce', 'Re-apply the managed value automatically, 5 seconds after a device changes.']];
   return html`<${PageHead} title="Settings" />
-    <${Account} /><${Users} /><${Design} /><${AlertSettings} /><${BackupSettings} />
+    <${Account} /><${Users} /><${Design} /><${AlertSettings} /><${BackupSettings} /><${StockOrphans} />
     <fieldset><legend>Drift policy</legend><p class="note">What happens when a managed setting is changed on the device or from Home Assistant.</p>
       ${!policy ? html`<p class="muted">Loading…</p>` : opts.map(([v, t, d]) => html`<label class=${cls('radio', policy.drift_policy === v && 'sel')}>
         <input type="radio" name="drift" checked=${policy.drift_policy === v} onChange=${() => choose(v)} /><span><b>${t}</b><br /><span class="muted">${d}</span></span></label>`)}</fieldset>

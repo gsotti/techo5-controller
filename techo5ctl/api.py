@@ -11,6 +11,7 @@ import logging
 import math
 import re
 import time
+import urllib.parse
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
@@ -1285,6 +1286,153 @@ async def backup_delete(request):
     return web.json_response({"deleted": bid})
 
 
+# --- installer backups (stock.py): the way back to Fire OS -------------------------------------------
+ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".tar.bz2")
+
+
+def _stock(request):
+    return request.app["stock"]
+
+
+def _stock_id(request) -> int:
+    try:
+        return int(request.match_info["sid"])
+    except ValueError:
+        raise fail(404, "no such backup")
+
+
+@routes.get("/api/stock")
+async def stock_list(request):
+    return web.json_response({"backups": await asyncio.to_thread(_stock(request).list)})
+
+
+@routes.get("/api/devices/{id}/stock")
+async def device_stock(request):
+    d = _need_device(request)
+    return web.json_response({"backups": await asyncio.to_thread(_stock(request).list, d["id"])})
+
+
+@routes.post("/api/devices/{id}/stock")
+async def device_stock_upload(request):
+    """multipart/form-data: note (optional), then either parts "file", one per file of the backup folder,
+    each named by its path in the folder, or one part "archive", a .zip or .tar(.gz) of the folder."""
+    from . import stock
+    d = _need_device(request)
+    store = _stock(request)
+    if not (request.content_type or "").startswith("multipart/"):
+        raise fail(400, "send the backup as multipart/form-data")
+    try:
+        await asyncio.to_thread(store.room_for, request.content_length or 0)
+    except stock.StockError as e:
+        raise fail(400, str(e))
+    up = await asyncio.to_thread(store.begin)
+    note, done = "", False
+    try:
+        async for part in await request.multipart():
+            if part.name == "note":
+                note = (await part.text())[:stock.MAX_NOTE]
+            elif part.name == "file":
+                # Browsers send the path as it is; some clients percent-encode it (a/b as a%2Fb).
+                f = await asyncio.to_thread(up.open, urllib.parse.unquote(part.filename or ""))
+                with f:
+                    while chunk := await part.read_chunk(stock.CHUNK):
+                        await asyncio.to_thread(f.write, chunk)
+            elif part.name == "archive":
+                name = (part.filename or "").lower()
+                if not name.endswith(ARCHIVES) or up.files:
+                    raise fail(400, "send a folder, or one .zip or .tar(.gz) of the backup folder")
+                spool = up.work / "archive.tmp"
+                size = 0
+                with open(spool, "wb") as out:
+                    while chunk := await part.read_chunk(stock.CHUNK):
+                        size += len(chunk)
+                        if size > stock.MAX_TOTAL:
+                            raise fail(400, f"larger than {stock.MAX_TOTAL >> 30} GB")
+                        await asyncio.to_thread(out.write, chunk)
+                try:
+                    await asyncio.to_thread(up.add_archive, spool, name)
+                finally:
+                    spool.unlink(missing_ok=True)
+        row = await asyncio.to_thread(up.finish, d, actor_of(request), note)
+        done = True
+    except stock.StockError as e:
+        raise fail(400, str(e))
+    finally:
+        if not done:
+            await asyncio.to_thread(up.abort)
+    db_of(request).audit(actor_of(request), "device", d["id"], "stock_upload", None, row["id"],
+                         {"label": row["label"], "files": len(row["files"]), "total": row["total"], "sums": row["sums"]})
+    log.info("installer backup %s (%s, %d files) for %s uploaded by %s", row["id"], row["label"], len(row["files"]),
+             d["id"], actor_of(request))
+    return web.json_response(row)
+
+
+class _ToResponse:
+    """A file-like object a worker thread writes to; each write goes out on the response in the loop."""
+
+    def __init__(self, resp, loop):
+        self.resp, self.loop = resp, loop
+
+    def write(self, data) -> int:
+        asyncio.run_coroutine_threadsafe(self.resp.write(bytes(data)), self.loop).result()
+        return len(data)
+
+
+@routes.get("/api/stock/{sid}/file")
+async def stock_download(request):
+    """The whole backup as a .tar (backups/<serial>/...), or ?path= one file of it."""
+    from . import stock
+    sid = _stock_id(request)
+    store = _stock(request)
+    meta = await asyncio.to_thread(store.get, sid)
+    if meta is None:
+        raise fail(404, "no such backup")
+    one = request.query.get("path")
+    if one is not None and not any(f["path"] == one for f in meta["files"]):
+        raise fail(404, "no such file in that backup")
+    db_of(request).audit(actor_of(request), "device", meta["device_id"], "stock_download", None, sid,
+                         {"path": one} if one else None)
+    label = re.sub(r"[^A-Za-z0-9._-]+", "-", meta["label"] or f"device-{sid}")
+    if one:
+        name = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{label}-{one.rsplit('/', 1)[-1]}")
+        size = next(f["size"] for f in meta["files"] if f["path"] == one)
+    else:
+        name, size = f"techo5-way-back-{label}.tar", None
+    resp = web.StreamResponse(headers={"Content-Type": "application/octet-stream" if one else "application/x-tar",
+                                       "Content-Disposition": f'attachment; filename="{name}"',
+                                       "Cache-Control": "no-store"})
+    if size is not None:
+        resp.content_length = size
+    await resp.prepare(request)
+    out = _ToResponse(resp, asyncio.get_running_loop())
+
+    def pump():
+        if one:
+            for chunk in store.open_file(sid, one):
+                out.write(chunk)
+        else:
+            store.tar(sid, out)
+    try:
+        await asyncio.to_thread(pump)
+    except stock.StockError as e:
+        log.error("installer backup %s: %s", sid, e)
+        raise
+    await resp.write_eof()
+    return resp
+
+
+@routes.delete("/api/stock/{sid}")
+async def stock_delete(request):
+    sid = _stock_id(request)
+    store = _stock(request)
+    meta = await asyncio.to_thread(store.get, sid)
+    if meta is None or not await asyncio.to_thread(store.delete, sid):
+        raise fail(404, "no such backup")
+    db_of(request).audit(actor_of(request), "device", meta["device_id"], "stock_delete", sid, None,
+                         {"label": meta["label"]})
+    return web.json_response({"deleted": sid})
+
+
 @routes.post("/api/devices/{id}/restore")
 async def device_restore(request):
     """{"backup_id": n, "apply": false}: what the backup would change on this device, as the device says.
@@ -1444,6 +1592,8 @@ def build_app(db, mgr=None, reconcile=None, *, version: str = "dev", ha_storage:
     app.update(db=db, mgr=mgr, reconcile=reconcile, version=version, ha_storage=ha_storage,
                ws=set(), tasks=set(), throttle=auth.Throttle(), wake_offers=offers, web_port=web_port,
                firmware=Store(data_dir), wake_library=library, wake_sync=Syncer(library, offers, web_port))
+    from . import stock
+    app["stock"] = stock.Store(db, data_dir)
     app.add_routes(routes)
 
     static_dir = static_dir or Path(__file__).parent / "static"

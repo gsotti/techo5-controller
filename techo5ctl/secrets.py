@@ -38,6 +38,17 @@ def _get() -> Fernet:
         return _fernet
 
 
+def stream_key(label: bytes) -> bytes:
+    """A 32-byte key for label, derived from the same key file (HKDF-SHA256), for files too large for
+    one Fernet token (stock.py encrypts them in chunks with AES-GCM)."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    _get()
+    d = _data_dir or Path(os.environ.get("DATA_DIR", "/app/data"))
+    raw = (d / "secret.key").read_bytes().strip()
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"techo5ctl " + label).derive(raw)
+
+
 def encrypt(plain: str) -> str:
     return _get().encrypt(plain.encode()).decode()
 

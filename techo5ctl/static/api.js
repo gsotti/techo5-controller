@@ -78,3 +78,24 @@ export function connectEvents(onEvent, onStatus = () => {}) {
   open();
   return () => { stopped = true; clearTimeout(timer); ws && ws.close(); };
 }
+
+// A large upload with its progress: onProgress(sent, total) while the body goes out (fetch cannot tell).
+export function uploadWithProgress(path, form, onProgress) {
+  path = path.replace(/^\/+/, '');
+  if (mock) return mock.handle('POST', path, form);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', path);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
+    xhr.onerror = () => reject(new ApiError(0, 'the upload broke off'));
+    xhr.onload = () => {
+      let parsed = null;
+      try { parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch { parsed = null; }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(parsed);
+      if (xhr.status === 401) onUnauthorized();
+      reject(new ApiError(xhr.status, String((parsed && parsed.error) || xhr.responseText || xhr.statusText)));
+    };
+    xhr.send(form);
+  });
+}
