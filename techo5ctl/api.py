@@ -916,8 +916,9 @@ def _fw(request):
     return request.app["firmware"]
 
 
-def _fw_devices(db) -> dict:
-    """Which devices would take each architecture's build, by what they report as their model."""
+def _fw_devices(db, mgr=None, pilots: set[str] | None = None) -> dict:
+    """Which devices would take each architecture's build, by what they report as their model, with what
+    they say about updates now (their update entity, update status and free space) when online."""
     from .firmware import MODEL_ARCH, MODEL_ROOTFS_KEY
     out: dict = {}
     for d in db.list_devices():
@@ -925,9 +926,12 @@ def _fw_devices(db) -> dict:
             continue
         arch = MODEL_ARCH.get(d.get("model") or "")
         if arch:
+            online = bool(mgr is not None and mgr.is_online(d["id"]))
             out.setdefault(arch, []).append({"id": d["id"], "name": d.get("friendly_name") or d.get("name"),
                                              "model": d.get("model"), "version": d.get("version"),
-                                             "rootfs_key": MODEL_ROOTFS_KEY.get(d.get("model") or "", arch)})
+                                             "rootfs_key": MODEL_ROOTFS_KEY.get(d.get("model") or "", arch),
+                                             "online": online, "pilot": d["id"] in (pilots or ()),
+                                             "status": mgr.status(d["id"]) if online and hasattr(mgr, "status") else {}})
     return out
 
 
@@ -937,8 +941,113 @@ async def firmware_list(request):
     key = await asyncio.to_thread(store.public_key)
     builds = await asyncio.to_thread(store.list)
     auto = await asyncio.to_thread(store.autobuild)
+    rollout = await asyncio.to_thread(store.rollout)
+    rows = []
+    for b in builds:
+        row = b.public()
+        prev = await asyncio.to_thread(store.previous, b.arch) if b.stage == "pilot" else None
+        row["previous"] = prev.version if prev else None
+        rows.append(row)
+    pilots = {p["id"] for p in rollout["pilots"]}
     return web.json_response({"public_key": key, "fetch_path": "/fetch/firmware", "autobuild": auto,
-                              "builds": [b.public() for b in builds], "devices": _fw_devices(db_of(request))})
+                              "builds": rows, "rollout": rollout,
+                              "devices": _fw_devices(db_of(request), request.app["mgr"], pilots)})
+
+
+@routes.put("/api/firmware/rollout")
+async def firmware_rollout(request):
+    """{"pilots": [device ids], "release_after_hours": n or null}: the devices that get a new build first."""
+    from .firmware import MODEL_ARCH, FirmwareError
+    data = await body_of(request)
+    ids = data.get("pilots") or []
+    if not isinstance(ids, list):
+        raise fail(400, "pilots has to be a list of device ids")
+    db, pilots = db_of(request), []
+    for did in ids:
+        d = db.get_device(str(did))
+        arch = MODEL_ARCH.get((d or {}).get("model") or "")
+        if d is None or not arch:
+            raise fail(400, f"{did}: not a device whose architecture is known")
+        pilots.append({"id": d["id"], "arch": arch})
+    store = _fw(request)
+    old = await asyncio.to_thread(store.rollout)
+    try:
+        new = await asyncio.to_thread(store.set_rollout, pilots, data.get("release_after_hours") or None)
+    except (FirmwareError, TypeError, ValueError) as e:
+        raise fail(400, str(e))
+    db.audit(actor_of(request), "fleet", "fleet", "firmware_rollout", old, new)
+    return web.json_response(new)
+
+
+@routes.post("/api/firmware/{arch}/release")
+async def firmware_release(request):
+    from .firmware import FirmwareError
+    arch = request.match_info["arch"]
+    store = _fw(request)
+    try:
+        b = await asyncio.to_thread(store.get, arch)
+        if b is None:
+            raise fail(404, "no build for that architecture")
+        if b.stage != "pilot":
+            raise fail(400, "that build is offered to every device already")
+        b = await asyncio.to_thread(store.release, arch)
+    except FirmwareError as e:
+        raise fail(400, str(e))
+    db_of(request).audit(actor_of(request), "fleet", "fleet", "firmware_release", None, b.version, {"arch": arch})
+    return web.json_response(b.public())
+
+
+async def release_due(app) -> list[str]:
+    """Release the pilot builds whose time has come (firmware.Store.due_releases)."""
+    store, mgr, db = app["firmware"], app["mgr"], app["db"]
+    online = set(mgr.online_ids()) if mgr is not None else set()
+    due = await asyncio.to_thread(store.due_releases, db.list_devices(), online)
+    for arch in due:
+        b = await asyncio.to_thread(store.release, arch)
+        if b is not None:
+            db.audit("controller", "fleet", "fleet", "firmware_release", None, b.version,
+                     {"arch": arch, "automatic": True})
+            log.info("firmware %s for %s released to every device after its pilots", b.version, arch)
+    return due
+
+
+async def _release_loop(app) -> None:
+    while True:
+        await asyncio.sleep(300)
+        try:
+            await release_due(app)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("staged rollout check failed")
+
+
+def _is_pilot(db, store, arch: str, remote: str | None) -> bool:
+    """Whether the address asking is one of this architecture's pilots. Without pilots, everyone is."""
+    from .wakeupload import resolve_hosts
+    ids = store.pilot_ids(arch)
+    if not ids:
+        return True
+    for did in ids:
+        d = db.get_device(did)
+        if d and remote and remote in resolve_hosts(d["host"]):
+            return True
+    return False
+
+
+@routes.post("/api/devices/{id}/update")
+async def device_update(request):
+    """{"install": true} installs what the device offers now; false asks it to look again."""
+    d = _need_device(request)
+    mgr = _need_mgr(request)
+    data = await body_of(request)
+    install = bool(data.get("install"))
+    if not await mgr.update(d["id"], install):
+        raise fail(409, "the device is offline or has no update entity")
+    if install:
+        db_of(request).audit(actor_of(request), "device", d["id"], "firmware_install", d.get("version"),
+                             (mgr.status(d["id"]).get("firmware") or {}).get("latest"))
+    return web.json_response({"ok": True})
 
 
 @routes.post("/api/firmware")
@@ -1014,7 +1123,8 @@ async def firmware_fetch(request):
     store = _fw(request)
     if name in ("manifest.json", "manifest.json.sig"):
         base = f"{request.scheme}://{request.host}"
-        body = await asyncio.to_thread(store.manifest, arch, base)
+        pilot = await asyncio.to_thread(_is_pilot, db_of(request), store, arch, request.remote)
+        body = await asyncio.to_thread(store.manifest, arch, base, pilot)
         if body is None:
             raise web.HTTPNotFound()
         if name.endswith(".sig"):

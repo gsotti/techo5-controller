@@ -788,6 +788,29 @@ function DeviceLog({ id }) {
 }
 
 // What the device says about updates, and the two things it can be asked.
+function DeviceFirmware({ d }) {
+  const st = d.status || {};
+  const fw = st.firmware || {};
+  const [busy, setBusy] = useState(false);
+  const run = async (install) => {
+    if (install && !(await confirmDlg(`Install ${fw.latest} on ${d.name}?`, 'The device downloads it and restarts into it; it goes back to what it runs now if the new version does not start.', 'Install', false))) return;
+    setBusy(true);
+    try { await api('POST', `api/devices/${enc(d.id)}/update`, { install }); toast(install ? `${d.name}: installing ${fw.latest}` : `${d.name}: looking for updates`); } catch (e) { fail(e); }
+    setBusy(false);
+  };
+  if (!d.online) return html`<p class="muted">Offline. It runs <code>${d.version || '–'}</code>.</p>`;
+  const newer = fw.latest && fw.latest !== (fw.current || d.version);
+  return html`<dl class="kv">
+      <dt>Runs</dt><dd><code>${fw.current || d.version || '–'}</code></dd>
+      <dt>Offered</dt><dd>${fw.latest ? html`<code>${fw.latest}</code>${newer ? '' : html` <span class="ok">up to date</span>`}` : html`<span class="muted">–</span>`}</dd>
+      ${fw.in_progress && html`<dt>Installing</dt><dd><progress max="100" value=${fw.progress ?? undefined}></progress> ${fw.progress !== null && fw.progress !== undefined ? `${Math.round(fw.progress)} %` : ''}</dd>`}
+      ${st.update_status && html`<dt>Last update</dt><dd>${st.update_status}</dd>`}
+      ${typeof st.free_space === 'number' && html`<dt>Free space</dt><dd>${mbOf(st.free_space * 1024)}</dd>`}</dl>
+    <p><button type="button" class="quiet" disabled=${busy} onClick=${() => run(false)}>Check for updates</button>
+      ${newer && !fw.in_progress && html` <button type="button" class="btn primary" disabled=${busy} onClick=${() => run(true)}>Install ${fw.latest}</button>`}</p>`;
+}
+
+// Settings backups of this device, and restoring one onto it: its own, or another device's (a replacement).
 /* ----------------------------------------------------------------- pages */
 function PageHead({ title, sub, children }) {
   return html`<div class="tabhead">${children ? html`<div class="head-actions">${children}</div>` : html`<span></span>`}<h2>${title}</h2></div>${sub && html`<p class="lead">${sub}</p>`}`;
@@ -895,6 +918,7 @@ function DevicePage({ id }) {
       <label for="grp">Group</label><${GroupSelect} id="grp" value=${d.group_id} onChange=${assign} />
       <p class="note">Settings come from ${chain}; the most specific wins.</p></${DeviceCard}>
     <${DeviceCard} name="__key" title="Home Assistant key" sum="For adding the device to Home Assistant" store=${'device:' + d.id}><${HaKey} id=${d.id} /></${DeviceCard}>
+    <${DeviceCard} name="__firmware" title="Firmware" sum=${fwSum(d)} store=${'device:' + d.id}><${DeviceFirmware} d=${d} /></${DeviceCard}>
     <${DeviceCard} name="__log" title="Log" sum=${d.online ? 'Live' : 'The last lines before it went offline'} store=${'device:' + d.id} lazy><${DeviceLog} id=${d.id} /></${DeviceCard}>`;
   return html`<${ScopeSettings} key=${'device' + d.id} type="device" id=${d.id} title=${title} sub=${sub}
     head=${html`<button type="button" class="quiet" onClick=${rename}>Rename</button>`} before=${before} />`;
@@ -907,6 +931,13 @@ function DeviceCard({ name, title, sum, store, lazy, children }) {
   const [open, setO] = useState(() => getOpen(k).includes(name));
   const toggle = (o) => { if (o === open) return; setO(o); const a = getOpen(k).filter((x) => x !== name); if (o) a.push(name); putOpen(k, a); };
   return html`<${Card} name=${name} title=${title} sum=${sum} open=${open} onToggle=${toggle}>${!lazy || open ? children : ''}</${Card}>`;
+}
+
+function fwSum(d) {
+  const fw = (d.status || {}).firmware || {};
+  if (fw.in_progress) return `Installing ${fw.latest || ''}${fw.progress !== null && fw.progress !== undefined ? ` (${Math.round(fw.progress)} %)` : ''}`;
+  if (fw.latest && fw.latest !== (fw.current || d.version)) return `${fw.latest} offered`;
+  return d.version || '–';
 }
 
 // The device's encryption key, for adding it to Home Assistant. Fetched only on "Show", never kept
@@ -1015,7 +1046,50 @@ function FirmwarePage() {
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => api('GET', 'api/firmware').then(setData).catch(fail), []);
   useEffect(() => { load(); }, [load]);
+  const loadSoon = useMemo(() => debounce(load, 1000), [load]);
+  useBus(() => loadSoon(), ['status', 'device']);
   const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
+  const [pilots, setPilots] = useState(null);
+  const [hours, setHours] = useState('');
+  useEffect(() => {
+    if (data && pilots === null) {
+      setPilots(data.rollout.pilots.map((p) => p.id));
+      setHours(data.rollout.release_after_hours ? String(data.rollout.release_after_hours) : '');
+    }
+  }, [data]);
+  const saveRollout = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api('PUT', 'api/firmware/rollout', { pilots, release_after_hours: hours ? Number(hours) : null });
+      toast(r.pilots.length ? `${r.pilots.length} pilot device${r.pilots.length === 1 ? '' : 's'}` : 'No pilots: new builds go to every device at once');
+      load();
+    } catch (ex) { fail(ex); }
+  };
+  const release = async (b) => {
+    if (!(await confirmDlg(`Offer ${b.version} to every ${b.arch} device?`, 'The devices that are not pilots are then offered it too; where "Install updates automatically" is on, they install it.', 'Release', false))) return;
+    try { await api('POST', `api/firmware/${enc(b.arch)}/release`, {}); toast(`${b.version}: offered to every ${b.arch} device`); load(); } catch (ex) { fail(ex); }
+  };
+  const devUpdate = async (dv, install) => {
+    const fw = (dv.status || {}).firmware || {};
+    if (install && !(await confirmDlg(`Install ${fw.latest} on ${dv.name}?`, 'The device downloads it and restarts into it.', 'Install', false))) return;
+    try { await api('POST', `api/devices/${enc(dv.id)}/update`, { install }); toast(install ? `${dv.name}: installing` : `${dv.name}: looking for updates`); } catch (ex) { fail(ex); }
+  };
+  // What a device downloads in full: the daemon, and the delta pack or else the whole root filesystem.
+  const needs = (b) => (b ? b.binary.size + (b.pack ? b.pack.size : b.rootfs ? b.rootfs.size : 0) : 0);
+  const devLine = (dv, b) => {
+    const st = dv.status || {};
+    const fw = st.firmware || {};
+    const low = b && typeof st.free_space === 'number' && st.free_space * 1024 < needs(b) && dv.version !== b.version;
+    const newer = fw.latest && fw.latest !== (fw.current || dv.version);
+    return html`<div class="fwdev" key=${dv.id}>
+      <div><${Dot} on=${dv.online} /> <a href=${href('device', dv.id)}>${dv.name}</a>${dv.pilot ? html` <span class="pill">pilot</span>` : ''}
+        <span class=${cls('muted', b && dv.version === b.version && 'ok')}> ${dv.version || ''}${b && dv.version === b.version ? ' ✓' : ''}</span></div>
+      ${dv.online && html`<div class="muted small">
+        ${fw.in_progress ? html`installing <progress max="100" value=${fw.progress ?? undefined}></progress> ` : newer ? html`offered <code>${fw.latest}</code> ` : ''}
+        ${st.update_status ? html`· ${st.update_status} ` : ''}
+        ${typeof st.free_space === 'number' ? html`· <span class=${low ? 'bad' : ''} title=${low ? `The build is ${mb(needs(b))} to download` : ''}>${mb(st.free_space * 1024)} free${low ? ', may be too little' : ''}</span>` : ''}</div>`}
+      ${dv.online && html`<div class="deckrow"><button class="link" onClick=${() => devUpdate(dv, false)}>Check</button>${newer && !fw.in_progress ? html`<button class="link" onClick=${() => devUpdate(dv, true)}>Install</button>` : ''}</div>`}</div>`;
+  };
   const archs = data ? [...new Set([...Object.keys(data.devices), ...data.builds.map((b) => b.arch)])].sort() : [];
   // Rootfs keys the devices of the chosen arch take, when not the arch itself (athena: arm-athena on arm).
   const keysFor = (a) => [...new Set(((data && data.devices[a]) || []).map((d) => d.rootfs_key).filter((k) => k && k !== a))];
@@ -1056,10 +1130,19 @@ function FirmwarePage() {
       <div class="tblwrap"><table class="tbl"><thead><tr><th>Architecture</th><th>Build</th><th>Devices</th><th></th></tr></thead><tbody>
       ${archs.map((a) => { const b = data.builds.find((x) => x.arch === a); const devs = data.devices[a] || [];
         return html`<tr key=${a}><td><code>${a}</code></td>
-          <td>${b ? html`<b>${b.version}</b><br /><span class="muted">${mb(b.binary.size)} daemon${b.rootfs ? ` · ${mb(b.rootfs.size)} root filesystem${b.rootfs_key && b.rootfs_key !== b.arch ? ` (${b.rootfs_key})` : ''}` : ''}${b.pack ? ' · delta' : ''} · ${new Date(b.uploaded_at * 1000).toLocaleString()}</span>` : html`<span class="muted">none: the release channel</span>`}</td>
-          <td>${devs.length ? devs.map((d) => html`<div key=${d.id}>${d.name} <span class=${cls('muted', b && d.version === b.version && 'ok')}>${d.version || ''}${b && d.version === b.version ? ' ✓' : ''}</span></div>`) : html`<span class="muted">–</span>`}</td>
+          <td>${b ? html`<b>${b.version}</b>${b.stage === 'pilot' ? html` <span class="pill drift">with the pilots</span><div class="muted">since ${new Date(b.pilot_since * 1000).toLocaleString()}; the others are offered <code>${b.previous || '–'}</code></div>
+              <button class="btn" type="button" onClick=${() => release(b)}>Release to every device</button>` : ''}<br /><span class="muted">${mb(b.binary.size)} daemon${b.rootfs ? ` · ${mb(b.rootfs.size)} root filesystem${b.rootfs_key && b.rootfs_key !== b.arch ? ` (${b.rootfs_key})` : ''}` : ''}${b.pack ? ' · delta' : ''} · ${new Date(b.uploaded_at * 1000).toLocaleString()}</span>` : html`<span class="muted">none: the release channel</span>`}</td>
+          <td>${devs.length ? devs.map((d) => devLine(d, b)) : html`<span class="muted">–</span>`}</td>
           <td>${b && html`<button class="btn danger" type="button" onClick=${() => remove(a)}>Remove</button>`}</td></tr>`; })}
       ${archs.length === 0 && html`<tr><td colspan="4" class="muted pad">No devices and no builds yet.</td></tr>`}</tbody></table></div></fieldset>
+    <fieldset><legend>Staged rollout</legend>
+      <p class="note">A new build goes to the pilot devices of its architecture first. The others keep being offered the build before it, never nothing: a device the controller offers nothing asks its release channel, which would put the official release over yours. Release it by hand, or let it go on its own once every pilot is online and runs it for the hours below.</p>
+      ${pilots === null ? html`<p class="muted">Loading…</p>` : html`<form onSubmit=${saveRollout}>
+        ${archs.filter((a) => (data.devices[a] || []).length).map((a) => html`<p class="pilotrow"><code>${a}</code> ${(data.devices[a] || []).map((dv) => html`<label class="check" key=${dv.id}>
+          <input type="checkbox" checked=${pilots.includes(dv.id)} onChange=${(e) => setPilots(e.target.checked ? [...pilots, dv.id] : pilots.filter((x) => x !== dv.id))} /> ${dv.name}</label>`)}</p>`)}
+        <label for="fw-hours">Release on its own after (hours; empty: only by hand)</label>
+        <input id="fw-hours" type="number" min="1" max="720" step="1" value=${hours} onInput=${(e) => setHours(e.target.value)} />
+        <p><button class="btn primary">Save</button></p></form>`}</fieldset>
     <fieldset><legend>Upload a build</legend>
       <form onSubmit=${send}>
         <label for="fw-arch">Architecture</label>
