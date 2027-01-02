@@ -10,6 +10,18 @@ devices on it, and shows when something else changed a value.
 The dashboard looks and works like a TECHO5 device's own setup page: a rail of tabs on the left (Devices,
 Fleet, Groups, Audit, Settings, Models), and every page's settings in cards that open and close.
 
+What it does:
+
+- **Settings for the fleet**: one value for every device, a model, a group (nested) or one device; devices
+  are kept on it, and a value changed elsewhere shows as drift.
+- **Wake words**: a library the controller installs on every device, and removes from them again.
+- **Firmware**: your own builds offered to the devices, each device's update status, and a staged
+  rollout over pilot devices.
+- **Backups**: each device's settings, daily and encrypted, restored onto it or a replacement; and the
+  installer's backup of each unit, the way back to Fire OS.
+- **Watching**: offline alerts to a webhook, and each device's log in its page.
+- **Home Assistant**: PSKs imported from it, and the dashboard in its sidebar (an app or hass_ingress).
+
 ## Run
 
 ```sh
@@ -80,6 +92,52 @@ Without it, the sidebar shows the controller's sign-in page.
 Devices found by mDNS (`platform=echolocal`) appear as **pending**. Adopt one by giving its Noise PSK: paste
 it (the key Home Assistant uses, base64, 32 bytes), or use the HA import when `HA_STORAGE` is mounted. A
 device can also be added by host and port. PSKs are stored encrypted (`data/secret.key`).
+
+## Keeping the fleet running
+
+- **Offline alerts** (Settings): when a device has been offline for a set number of minutes, the controller
+  sends a JSON POST to a webhook, and another when it is back (`event`, `device_id`, `name`, `minutes`,
+  `message`, ...). With Home Assistant: an automation with a Webhook trigger that sends
+  `{{ trigger.json.message }}` as a notification. Devices unplugged on purpose can be left out. A restart
+  of the controller does not alert for every device: time offline is counted from the start at the earliest.
+
+  ```yaml
+  # Home Assistant: the webhook is http://<home-assistant>:8123/api/webhook/techo5-offline
+  automation:
+    - alias: TECHO5 device offline
+      triggers:
+        - trigger: webhook
+          webhook_id: techo5-offline
+          allowed_methods: [POST]
+          local_only: true
+      actions:
+        - action: notify.notify
+          data:
+            title: TECHO5
+            message: "{{ trigger.json.message }}"
+  ```
+- **Wake words**: removing a word from the library can remove it from every device too (the action
+  `wake_word_remove`), offline ones when they connect. Built-in words are never removed this way.
+- **Firmware**: the Firmware page shows what each device runs, what it is offered, the last update's
+  outcome, a running install's progress and its free space (with a warning when a build may not fit), and
+  can have a device check or install. **Staged rollout**: with pilot devices chosen, a new build goes to them
+  first; the others keep being offered the build before it (never nothing, as a device offered nothing asks
+  its release channel). Release it by hand or after a set number of hours once every pilot runs it.
+  `python -m techo5ctl.firmware release --arch <arch>` does it from a shell.
+- **Backups**: each device's settings file (its setup page's, without keys, tokens or passwords) is taken
+  once a day and kept encrypted in the database; an unchanged one only marks the newest as current. On a
+  device's page: back up now, download, or restore a backup onto it, its own or another device's (a
+  replacement). The device says what a backup would change before it is applied; then its software restarts.
+- **The way back to Fire OS**: the backup an installer made of a unit before TECHO5 went on it
+  (`backups/<serial>/`: Fire OS's partitions, the speaker tuning, the Home Assistant key) can be kept here
+  per device, as a copy of the one on the computer that ran the installer. Upload the folder, or a
+  `.zip`/`.tar(.gz)` of it, on the device's page; a `SHA256SUMS` beside the files is checked. It comes back
+  as a `.tar` in the same layout, or file by file. Kept encrypted under `data/stock/`, and kept when the
+  device is removed. Writing it back goes as the installer's guide says (TWRP or fastboot), not from the
+  controller. For uploads too large for a proxy in between:
+  `docker compose exec techo5-controller python -m techo5ctl.stock add --device <id> /path/in/container`.
+- **Logs**: each device's page shows its log as it sends it over the API link, live while it is online and
+  the last lines before it went offline. Kept in memory only.
 
 ## Scopes
 

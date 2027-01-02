@@ -19,6 +19,19 @@ it like Home Assistant itself.
 - Protected settings (microphone mute, SSH, setup page, remote API, update install, settings lock) are
   device-only by design and are never pushed from fleet, model or group scopes.
 
+- Settings backups hold no keys, tokens or passwords (the device leaves them out of its settings file),
+  but do name rooms, devices and servers; they are kept Fernet-encrypted with `data/secret.key`, like the
+  PSKs. Downloading and restoring one is audited. To take a backup or restore one, the controller opens a
+  device's setup page for a moment and lets itself in from the API link, as it does to send a wake word.
+- The installers' backups (the way back to Fire OS) hold each unit's own keys, calibration and its Home
+  Assistant key. They are kept under `data/stock/`, encrypted in 1 MiB chunks with AES-256-GCM under a key
+  derived from `data/secret.key`; an upload passes through `data/stock/.incoming` (an archive briefly in
+  the clear there while it is unpacked). Each upload, download and delete is audited.
+- The devices' logs are kept in memory only (never on disk or in the controller's own log); they can name
+  rooms and devices. `DEVICE_LOG_LEVEL=off` turns them off.
+- The offline-alert webhook is an address the signed-in users choose; the controller POSTs device names and
+  addresses to it.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue. Use GitHub's **Report a vulnerability** (Security tab → Advisories) on
