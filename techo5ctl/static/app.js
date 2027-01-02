@@ -1254,13 +1254,45 @@ function SettingsPage() {
   const opts = [['report', 'Report', 'Flag drift in the UI and let me choose: re-apply, or keep the device value as an override.'],
     ['enforce', 'Enforce', 'Re-apply the managed value automatically, 5 seconds after a device changes.']];
   return html`<${PageHead} title="Settings" />
-    <${Account} /><${Users} /><${Design} /><${BackupSettings} />
+    <${Account} /><${Users} /><${Design} /><${AlertSettings} /><${BackupSettings} />
     <fieldset><legend>Drift policy</legend><p class="note">What happens when a managed setting is changed on the device or from Home Assistant.</p>
       ${!policy ? html`<p class="muted">Loading…</p>` : opts.map(([v, t, d]) => html`<label class=${cls('radio', policy.drift_policy === v && 'sel')}>
         <input type="radio" name="drift" checked=${policy.drift_policy === v} onChange=${() => choose(v)} /><span><b>${t}</b><br /><span class="muted">${d}</span></span></label>`)}</fieldset>
     <fieldset><legend>Home Assistant import</legend><p class="note">PSKs found in Home Assistant's config entries. Pick one when adopting a device.</p>
       ${!imports ? html`<p class="muted">Loading…</p>` : imports.length === 0 ? html`<p class="muted">Nothing found. Mount Home Assistant's <code>.storage</code> and set <code>HA_STORAGE</code>.</p>`
         : html`<div class="tblwrap"><table class="tbl"><thead><tr><th>Name</th><th>MAC</th><th>PSK</th></tr></thead><tbody>${imports.map((i) => html`<tr><td>${i.title || '–'}</td><td><code>${i.mac || '–'}</code></td><td><code>${i.psk ? i.psk.slice(0, 6) + '…' : '–'}</code></td></tr>`)}</tbody></table></div>`}</fieldset>`;
+}
+
+// Offline alerts: a webhook called when a device has been offline for a while, and when it is back.
+function AlertSettings() {
+  const { devices } = useApp();
+  const [data, setData] = useState(null);
+  const [form, setForm] = useState(null);
+  const load = useCallback(() => api('GET', 'api/alerts').then((r) => { setData(r); setForm((f) => f || r.config); }).catch(fail), []);
+  useEffect(() => { load(); }, [load]);
+  useBus(() => load(), ['alert', 'device']);
+  if (!data || !form) return html`<fieldset><legend>Offline alerts</legend><p class="muted">Loading…</p></fieldset>`;
+  const save = async (e) => {
+    e.preventDefault();
+    try { const c = await api('PUT', 'api/alerts', { ...form, after_minutes: Number(form.after_minutes) }); setForm(c); toast(c.webhook_url ? 'Offline alerts on' : 'Offline alerts off'); load(); } catch (ex) { fail(ex); }
+  };
+  const test = async () => { try { await api('POST', 'api/alerts/test', {}); toast('Test sent'); } catch (ex) { fail(ex); } };
+  const known = devices.filter((d) => !d.pending);
+  const saved = data.config.webhook_url === form.webhook_url;
+  return html`<fieldset><legend>Offline alerts</legend>
+    <p class="note">When a device has been offline for a while, the controller sends a JSON POST to this address, and another when it is back. In Home Assistant: an automation with a Webhook trigger, whose action sends <code>{{ trigger.json.message }}</code> as a notification; the address is then <code>${'http://<home-assistant>:8123/api/webhook/<its id>'}</code>. Empty: no alerts.</p>
+    <form onSubmit=${save}>
+      <label for="al-url">Webhook</label>
+      <input id="al-url" type="url" placeholder="http://homeassistant.local:8123/api/webhook/techo5-offline" value=${form.webhook_url} onInput=${(e) => setForm({ ...form, webhook_url: e.target.value })} />
+      <label for="al-min">After how many minutes offline</label>
+      <input id="al-min" type="number" min="1" max="10080" value=${form.after_minutes} onInput=${(e) => setForm({ ...form, after_minutes: e.target.value })} />
+      <p class="field-label">Never alert for (unplugged on purpose)</p>
+      <p>${known.map((d) => html`<label class="check" key=${d.id}><input type="checkbox" checked=${form.muted.includes(d.id)}
+        onChange=${(e) => setForm({ ...form, muted: e.target.checked ? [...form.muted, d.id] : form.muted.filter((x) => x !== d.id) })} /> ${d.name}</label>`)}</p>
+      <p><button class="btn primary">Save</button> <button type="button" class="btn" disabled=${!data.config.webhook_url || !saved} onClick=${test}>Send a test</button></p></form>
+    ${data.last_error && html`<p class="bad">Not sent: ${data.last_error}</p>`}
+    ${data.offline.length ? html`<p>Offline now: ${data.offline.map((o, i) => html`${i ? ', ' : ''}<a href=${href('device', o.id)}>${o.name}</a> <span class="muted">(${o.minutes} min${o.alerted ? ', alerted' : ''}${o.muted ? ', never alerted' : ''})</span>`)}</p>` : html`<p class="muted">Every device is online.</p>`}
+  </fieldset>`;
 }
 
 // When the controller backs up the devices' settings on its own.

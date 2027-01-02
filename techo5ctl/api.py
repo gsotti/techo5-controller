@@ -1157,6 +1157,48 @@ async def device_logs(request):
                               "level": devlogs.LEVEL_NAMES.get(level, "off") if level is not None else "off"})
 
 
+# --- offline alerts (alerts.py) ----------------------------------------------------------------------
+def _watcher(request):
+    w = request.app.get("alerts")
+    if w is None:
+        raise fail(503, "no device link")
+    return w
+
+
+@routes.get("/api/alerts")
+async def alerts_get(request):
+    from . import alerts
+    w = _watcher(request)
+    return web.json_response({"config": alerts.config(db_of(request)), "offline": w.offline(),
+                              "last_error": w.last_error})
+
+
+@routes.put("/api/alerts")
+async def alerts_put(request):
+    from . import alerts
+    data = await body_of(request)
+    db = db_of(request)
+    old = alerts.config(db)
+    try:
+        new = alerts.set_config(db, data)
+    except ValueError as e:
+        raise fail(400, str(e))
+    db.audit(actor_of(request), "fleet", "fleet", "offline_alerts", old, new)
+    return web.json_response(new)
+
+
+@routes.post("/api/alerts/test")
+async def alerts_test(request):
+    w = _watcher(request)
+    try:
+        await w.test()
+    except ValueError as e:
+        raise fail(400, str(e))
+    except RuntimeError as e:
+        raise fail(409, str(e))
+    return web.json_response({"ok": True})
+
+
 # --- settings backups (backups.py) -------------------------------------------------------------------
 def _backups(request):
     b = request.app.get("backups")
@@ -1384,8 +1426,13 @@ def _csp(static_dir: Path, frame_ancestors: str = "'none'") -> str:
 
 def build_app(db, mgr=None, reconcile=None, *, version: str = "dev", ha_storage: str | None = None,
               static_dir: Path | None = None, web_port: int = 8790, data_dir: str | Path | None = None,
-              frame_ancestors: str | None = None, ingress_token: str | None = None) -> web.Application:
+              frame_ancestors: str | None = None, ingress_token: str | None = None,
+              background: bool = False) -> web.Application:
+    """background starts the scheduled work (offline alerts, automatic backups, staged rollout releases);
+    the app's entry point turns it on, tests leave it off and call the pieces themselves."""
     import os
+
+    from .wakeupload import WEB_PORT as WEB_PORT_DEVICE
 
     from .firmware import Store
     from .wakelib import Library, Syncer
@@ -1412,15 +1459,30 @@ def build_app(db, mgr=None, reconcile=None, *, version: str = "dev", ha_storage:
             response.headers.setdefault(k, v)
     app.on_response_prepare.append(on_prepare)
 
+    if mgr is not None:
+        from .alerts import Watcher
+        from .backups import Backups
+        app["alerts"] = Watcher(db, mgr, emit=lambda ev: emit(app, ev))
+        app["backups"] = Backups(db, mgr, port=WEB_PORT_DEVICE)
+
     async def on_startup(app):
         app["loop"] = asyncio.get_running_loop()
         if app["mgr"] is not None:
             app["mgr"].on_event = lambda ev: emit(app, ev)
             app["mgr"].after_connect = lambda did: _wake_after_connect(app, did)
+        if background:
+            for name in ("alerts", "backups"):
+                if app.get(name) is not None:
+                    app[name].start()
+            t = asyncio.create_task(_release_loop(app))
+            app["tasks"].add(t)
 
     async def on_shutdown(app):
         for ws in list(app["ws"]):
             await ws.close()
+        for name in ("alerts", "backups"):
+            if app.get(name) is not None:
+                await app[name].stop()
         for t in list(app["tasks"]):
             t.cancel()
     app.on_startup.append(on_startup)
